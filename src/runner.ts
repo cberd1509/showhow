@@ -56,7 +56,8 @@ export class Runner {
   /** A highlighted element, followed until its step ends: layouts shift after we measure. */
   private tracked?: { loc: Locator; step: string; label?: string; box: Box; n: number };
   /** Highlights so far per step, so each ring's events carry which highlight action they belong to. */
-  private highlights = new Map<string, number>();
+  /** Highlights so far in the current step: each one's `n`. */
+  private highlights = 0;
 
   private context: BrowserContext;
   private spec: Spec;
@@ -129,6 +130,7 @@ export class Runner {
 
   async runStep(step: Step, line?: Line) {
     this.step = step.id;
+    this.highlights = 0;
     const actions = step.do ?? [];
     let i = 0;
     // Loading is not worth watching: leading setup runs before the step's clock.
@@ -231,8 +233,7 @@ export class Runner {
     if (!b) throw new Error(`${step.id}: ${describe(target)} has no box`);
     const box = { x: b.x, y: b.y, w: b.width, h: b.height };
     const label = 'label' in a ? a.label : undefined;
-    const n = kind === 'highlight' ? (this.highlights.get(step.id) ?? 0) : undefined;
-    if (n !== undefined) this.highlights.set(step.id, n + 1);
+    const n = kind === 'highlight' ? this.highlights++ : undefined;
     if (kind !== 'drag') this.events.push({ type: 'target', step: step.id, kind, box, t: this.now(), label, n });
 
     const at = (p?: Point) => ({ x: box.x + box.w * (p?.x ?? 0.5), y: box.y + box.h * (p?.y ?? 0.5) });

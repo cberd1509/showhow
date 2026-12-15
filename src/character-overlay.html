@@ -23,19 +23,31 @@
     const el = document.getElementById('char');
     Object.assign(el.style, { left: `${left}px`, top: `${feet - ch}px`, width: `${size}px`, height: `${ch}px` });
     const tl = gsap.timeline();
-    // Point where the ring is on screen this frame (the camera moves it); keep the last aim while it is gone.
+    // Point where the ring is on screen this frame (the camera moves it); with no ring, at a fixed home point, so every frame is the same in every render.
     let c;
-    kit.frames.push(() => { const r = kit.ring; if (r) c.aim(r.x, r.y); });
+    const home = { x: W / 2, y: H / 2 };
+    kit.frames.push(() => { const r = kit.ring ?? home; c?.aim(r.x, r.y); });
     c = kit.character(el);
     for (const m of data.moods || []) c.mood(tl, m.mood, m.t);
     const end = data.duration;
     // In with a drop at the start of its run of steps; out with a wave and a hop at its end.
     c.enter(tl, 'drop', 0.05);
     c.say(tl);
-    // Pointing only as a highlight lands, at it (eyes too), then back to the viewer.
-    const mid = { x: W / 2, y: H / 2 };
-    for (const p of data.points || []) if (p.t > 1.0 && p.t < end - 2.4) c.point(tl, mid, p.t, { dur: p.dur });
-    if (end > 4) { c.do(tl, 'wave', end - 2.3, { dur: 1.2 }); c.exit(tl, 'hop', end - 1.1); }
+    // Out at the run's end, however short: a hop, or a quick pop when the run is too short for one.
+    const out = end > 4 ? { move: 'hop', t: end - 1.1 } : { move: 'pop', t: Math.max(0.3, end - 0.75) };
+    // Pointing as a highlight lands, at it (eyes too), then back to the viewer. A point too early or
+    // too late is moved inside the run (after the drop, before the exit), not dropped.
+    let free = 1.0;
+    for (const p of data.points || []) {
+      const t = Math.max(free, Math.min(p.t, out.t - 0.8)), dur = Math.min(p.dur, out.t - t);
+      if (dur < 0.6) continue;
+      c.point(tl, home, t, { dur });
+      free = t + dur;
+    }
+    // A wave goodbye before the hop, shortened (or left out) to fit after the last point.
+    const wave = Math.max(end - 2.3, free);
+    if (end > 4 && out.t - wave >= 0.6) c.do(tl, 'wave', wave, { dur: out.t - wave });
+    c.exit(tl, out.move, out.t);
     return tl;
   };
 </script>

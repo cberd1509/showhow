@@ -415,6 +415,9 @@
       // Its body, not its box (wider for the arms) nor the arm it points with.
       const body = who.querySelector('.body')?.getBoundingClientRect() ?? g;
       if (Number(rg.style.opacity) > 0.05 && hit(body, rg.getBoundingClientRect())) issues.push('the corner character covers the highlight ring: put it in the other corner (character.corner)');
+      // A drawn callout (circle, underline, arrow) hides the ring: test its strokes instead.
+      const co = $('callout');
+      if (Number(co.style.opacity) > 0.05 && [...co.querySelectorAll('path, text')].some((e) => hit(body, e.getBoundingClientRect()))) issues.push('the corner character covers the callout: put it in the other corner (character.corner)');
     }
     const chip = $('chip');
     if (Number(chip.style.opacity) > 0 && $('title').textContent && hit(chip.getBoundingClientRect(), glyphs($('title')))) issues.push(`step title runs into the video title: ${say(chip)}`);

@@ -427,19 +427,22 @@ export class Timeline {
   /**
    * A step's highlights, one per highlight action: when its ring lands (capture time) and the action.
    * Re-measures of a moving element stay with their highlight: by the recorded `n`, or (older captures)
-   * by their box overlapping the one before.
+   * by their box overlapping the one before (styled only when that maps one-to-one onto the actions).
    */
   highlightCues(p: Placed): { n: number; t: number; action?: Extract<Action, { highlight: unknown }> }[] {
     const actions = (p.step.do ?? []).filter((a): a is Extract<Action, { highlight: unknown }> => 'highlight' in a);
-    const cues: { n: number; t: number; action?: (typeof actions)[number]; box: Box }[] = [];
+    const cues: { n: number; t: number; action?: (typeof actions)[number]; box: Box; guessed: boolean }[] = [];
     for (const e of this.of('target')) {
       if (e.kind !== 'highlight' || e.t < p.capStart || e.t > p.capEnd) continue;
       const prev = cues.at(-1);
       const n = e.n ?? (prev && overlap(prev.box, e.box) > 0.5 ? prev.n : cues.length);
       if (prev && prev.n === n) { prev.box = e.box; continue; }
-      cues.push({ n, t: e.t, action: actions[n], box: e.box });
+      cues.push({ n, t: e.t, action: actions[n], box: e.box, guessed: e.n === undefined });
     }
-    return cues.map(({ box: _, ...q }) => q);
+    // Without a recorded `n` the mapping is a guess: trust it only one-to-one (as many cues as highlight
+    // actions); otherwise draw those cues as a plain ring, never another highlight's style.
+    const sure = cues.length === actions.length;
+    return cues.map(({ box: _, guessed, ...q }) => (guessed && !sure ? { ...q, action: undefined } : q));
   }
 
   sceneState(placed: Placed, age: number, alpha: number): NonNullable<DrawState['scene']> {
