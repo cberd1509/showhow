@@ -148,6 +148,14 @@
     const h = max === r ? 60 * (((g - b) / d) % 6) : max === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
     return { h: (h + 360) % 360, s, l, a: x[3] };
   }
+  // WCAG relative luminance of [r, g, b, …] (0–255), and the contrast ratio of two luminances.
+  function luminance([r, g, b]) {
+    const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  }
+  const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  // Words compared loosely: lower case, letters and digits only.
+  const norm = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
   // How visible an element is: its opacity times every ancestor's (a crossfade's old layer is faint).
   function opacityOf(el, win) {
     let o = 1;
@@ -185,8 +193,7 @@
     // Text on the accent: the theme's, else white when it reads (3:1, for short bold labels), else near-black.
     if (opts.theme.onAccent) r.setProperty('--on-accent', opts.theme.onAccent);
     else {
-      const lum = (c) => { const [R, G, B] = toRgba(c).slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * R + 0.7152 * G + 0.0722 * B; };
-      r.setProperty('--on-accent', 1.05 / (lum(resolveColor('var(--accent)')) + 0.05) >= 3 ? '#fff' : '#0b0d12');
+      r.setProperty('--on-accent', contrast(1, luminance(toRgba(resolveColor('var(--accent)')))) >= 3 ? '#fff' : '#0b0d12');
     }
     $('title').textContent = opts.title || '';
     window.GSAP_DIR = opts.gsapDir;
@@ -288,7 +295,6 @@
   // Text too faint to read, in a card or a scene: against its nearest solid background, else the
   // video's background. Usually light-on-light from colours written for a dark theme.
   window.legibilityIssues = () => {
-    const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
     const over = (top, under) => top.slice(0, 3).map((v, i) => v * top[3] + under[i] * (1 - top[3]));
     const page = toRgba(resolveColor('var(--bg)'));
     const found = new Map();
@@ -310,8 +316,7 @@
           if (ac.backgroundImage !== 'none') { unknown = true; break; }
         }
         if (unknown) continue;
-        const L1 = lum(over(fg, back)), L2 = lum(back);
-        const ratio = (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05);
+        const ratio = contrast(luminance(over(fg, back)), luminance(back));
         const text = el.textContent.trim().slice(0, 30);
         if (ratio < 3 && !found.has(text)) found.set(text, { where, ratio });
       }
@@ -450,7 +455,7 @@
       if (!w.trim()) return void h1.append(' ');
       const span = document.createElement('span');
       span.textContent = w;
-      if (hl.has(w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''))) span.className = 'hl';
+      if (hl.has(norm(w))) span.className = 'hl';
       h1.appendChild(span);
     });
   }
@@ -461,7 +466,6 @@
   function titleDelays(title, spoken) {
     const key = title.join(' ') + '|' + spoken.map((w) => w.word + w.start).join(' ');
     if (titleKeys.has(key)) return titleKeys.get(key);
-    const norm = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
     const stagger = title.map((_, i) => 0.12 + i * 0.075);
     let from = 0, matched = 0;
     const out = [];
@@ -910,8 +914,8 @@
       await new Promise((ok) => { frame.onload = ok; frame.src = `${sc.src}${sc.src.includes('?') ? '&' : '?'}step=${encodeURIComponent(key)}`; });
       const win = frame.contentWindow;
       await rendered(win);
-      win.showhow = kit(win, sc);
       await injectGsap(win);
+      win.showhow = kit(win, sc);
       // Build once, at t = 0: a GSAP timeline (seeked every frame after) or a draw function.
       if (typeof win.showhowTimeline === 'function') {
         win.__tl = await whileBuilding(win, win.showhowTimeline(ctx(win, sc)));
@@ -922,6 +926,9 @@
       }
       // Otherwise the page animates on its own (a React component, three.js, a canvas loop):
       // the virtual clock drives it.
+      // A timeline scene may also hold media that must be seeked and decoded each frame (a video):
+      // window.showhowFrame(t), run after the kit's own per-frame drawing.
+      if (win.__tl) win.showhow.frames.push((t) => typeof win.showhowFrame === 'function' && win.showhowFrame(t));
       await win.document.fonts.ready;
       await Promise.all([...win.document.images].map((im) => im.decode().catch(() => {})));
     }
@@ -931,14 +938,11 @@
     if (sc.live) Object.assign(win.showhow, sc.live);
     // Callbacks on: count-ups and type-ons draw in onUpdate. Seeking is still deterministic.
     win.__showhowClock?.set(sc.age);
-    if (win.__tl) {
-      win.__tl.seek(sc.age, false);
-      // Things the kit draws as a function of time (stickers): drawn at this frame.
-      for (const f of win.showhow.frames) f(sc.age);
-      // A timeline scene may also hold media that must be seeked and decoded each frame (a video).
-      if (typeof win.showhowFrame === 'function') await win.showhowFrame(sc.age);
-    }
-    else if (typeof win.showhowScene === 'function') { await win.showhowScene({ ...ctx(win, sc), t: sc.age }); for (const f of win.showhow.frames) f(sc.age); }
+    const seeked = !!win.__tl || typeof win.showhowScene === 'function';
+    if (win.__tl) win.__tl.seek(sc.age, false);
+    else if (seeked) await win.showhowScene({ ...ctx(win, sc), t: sc.age });
+    // Things drawn as a function of time (stickers, characters, a timeline's showhowFrame): at this frame.
+    if (seeked) for (const f of win.showhow.frames) await f(sc.age);
     await win.document.fonts.ready;
   }
 
@@ -1003,8 +1007,10 @@
       win.document.head.appendChild(st);
     }
     // at('consultar'): when the narration first says it, so a beat lands on the word.
-    const norm = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
     const k = { spring, clamp01, theme, words: sc.words || [], sounds: [], frames: [] };
+    // The kit's browser code (src/kit), loaded into the scene by injectGsap.
+    const K = win.ShowhowKit;
+    const lib = () => { if (!K) throw new Error('the scene kit is not loaded'); return K; };
     k.at = (phrase, fallback = 0) => {
       const target = phrase.split(/\s+/).map(norm);
       const ws = k.words;
@@ -1058,24 +1064,11 @@
     };
     // mouth(t): how open a speaking mouth is (0–1) at scene time t, from the narration's word timings:
     // shut between words, opening and closing about once per syllable within one. Deterministic.
-    k.mouth = (t) => {
-      const w = k.words.find((x) => t >= x.start && t < x.end);
-      if (!w) return 0;
-      const syl = Math.max(1, (w.word.match(/[aeiouyáéíóúü]+/gi) || []).length);
-      const p = (t - w.start) / Math.max(0.05, w.end - w.start);
-      return 0.25 + 0.75 * Math.abs(Math.sin(Math.PI * syl * p));
-    };
+    k.mouth = (t) => lib().mouthAt(k.words, t);
     // talking(t): is the narration mid-sentence (a word now, or a pause shorter than 0.35 s)?
     k.talking = (t) => k.words.some((x) => t >= x.start - 0.05 && t < x.end + 0.35);
     // blink(t): eyes shut for ~0.12 s every 2.8–4.4 s, the same on every render.
-    k.blink = (t, seed = 1) => {
-      let at = 1.2 + (seed % 7) * 0.31;
-      for (let i = 0; at <= t; i++) {
-        if (t < at + 0.12) return true;
-        at += 2.8 + 1.6 * Math.abs(Math.sin(i * 12.9898 + seed));
-      }
-      return false;
-    };
+    k.blink = (t, seed) => lib().blinkAt(t, seed);
     // lipsync(tl, set): calls set({ mouth, talking, blink }) on every frame of the timeline, so a
     // character speaks the narration's words. set picks a mouth shape, scales a path, swaps an image.
     k.lipsync = (tl, set, { from = 0, to } = {}) => {
@@ -1095,36 +1088,34 @@
     // sticker(el, icon, { motion, at }): an animated sticker icon (fun-isometric) in a canvas (or a new
     // canvas filling el), in the theme's colours, popping in at scene time `at`. Drawn on every frame
     // as a function of time. Icons: kit.stickerIcons; motions: kit.stickerMotions (else its own).
-    const lib = () => { if (!win.ShowhowKit) throw new Error('the scene kit is not loaded'); return win.ShowhowKit; };
     k.sticker = (el, icon, opts = {}) => {
       const s = lib().sticker(el, icon, { accent: theme.accent, accent2: theme.palette?.[0], ...opts });
       k.frames.push(s.draw);
       s.draw(0);
       return s;
     };
-    Object.defineProperty(k, 'stickerIcons', { get: () => lib().ICON_NAMES });
-    Object.defineProperty(k, 'stickerMotions', { get: () => lib().MOTION_NAMES });
+    if (K) Object.assign(k, { stickerIcons: K.ICON_NAMES, stickerMotions: K.MOTION_NAMES });
     // Motion helpers, pure functions of time: burst(age, rise, fall) a flash that decays; settle(age,
     // seconds, from, to) a critically damped approach; smooth(a, b, x) a smoothstep.
     for (const name of ['burst', 'settle', 'smooth']) k[name] = (...a) => lib()[name](...a);
     // iso: a small isometric drawing kit (projection, slabs, cylinders, ticks, depth sort, SVG).
     // kit.iso.draw(parts, { width, height, explode }) → { svg, anchors }, in the theme's accent by default.
-    Object.defineProperty(k, 'iso', { get: () => ({ ...lib().iso, draw: (parts, o) => lib().iso.draw(parts, { color: theme.accent, ...o }) }) });
+    if (K) k.iso = { ...K.iso, draw: (parts, o) => K.iso.draw(parts, { color: theme.accent, ...o }) };
     // character(el, look?): the video's mascot (theme.character, else a plain one in the theme's colours),
     // posed as a function of scene time: c.enter(tl, 'drop', t), c.say(tl), c.do(tl, 'wave', t),
     // c.point(tl, rect, t), c.mood(tl, 'happy', t), c.exit(tl, 'hop', t). Drawn on every frame.
     k.character = (el, look = window.CHARACTER || {}) => {
-      const lumOf = (c) => { const x = toRgba(resolveColor(c, win.document)); if (!x) return 0.5; const [R, G, B] = x.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * R + 0.7152 * G + 0.0722 * B; };
+      const lumOf = (c) => { const x = toRgba(resolveColor(c, win.document)); return x ? luminance(x) : 0.5; };
       const body = look.colors?.body || theme.accent;
       // Ink: whichever of the text and background colours reads better on the body.
-      const ratio = (a, b) => { const x = lumOf(a), y = lumOf(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+      const ratio = (a, b) => contrast(lumOf(a), lumOf(b));
       const ink = look.colors?.ink || (ratio(theme.text, body) >= ratio(theme.bg, body) ? theme.text : theme.bg);
       const accent = look.colors?.accent || theme.palette?.[0] || `color-mix(in srgb, ${body} 55%, #fff)`;
       const c = lib().character(el, { ...look, colors: { body, ink, accent } }, { words: () => k.words, mouth: k.mouth, blink: k.blink, sfx: k.sfx });
       k.frames.push(c.draw);
       return c;
     };
-    for (const [name, key] of [['characterMoods', 'MOODS'], ['characterActs', 'ACTS'], ['characterMoves', 'MOVES']]) Object.defineProperty(k, name, { get: () => lib()[key] });
+    if (K) Object.assign(k, { characterMoods: K.MOODS, characterActs: K.ACTS, characterMoves: K.MOVES });
     // Shared helpers, all safe to put on a seeked timeline.
     k.count = (el, from, to, opts = {}) => {
       const o = { v: from };
@@ -1205,7 +1196,7 @@
     drawCard(s.card || (s.scene && { style: 'scene', title: '', alpha: s.scene.alpha, age: s.scene.age, backdrop: s.scene.backdrop }), s.t ?? 0);
     await drawScene(s.scene);
     // The corner character over recorded footage, pointing at the ring where the camera shows it.
-    const ringBox = s.ring && s.ring.alpha > 0.05 ? ring.getBoundingClientRect() : null;
+    const ringBox = s.character && s.ring && s.ring.alpha > 0.05 ? ring.getBoundingClientRect() : null;
     await drawScene(s.character && { key: 'character:' + s.character.key, src: new URL('character-overlay.html', location.href).href, base: location.href, age: s.character.age, duration: 3600, alpha: s.character.alpha,
       data: { corner: s.character.corner, moods: s.character.moods, points: s.character.points }, words: s.character.words,
       live: { ring: ringBox && { x: ringBox.left + ringBox.width / 2, y: ringBox.top + ringBox.height / 2, box: ringBox } } }, $('charframe'));

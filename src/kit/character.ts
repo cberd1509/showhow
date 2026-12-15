@@ -35,11 +35,13 @@ export const MOODS: Mood[] = ['neutral', 'happy', 'curious', 'surprised', 'proud
 export const ACTS: Act[] = ['wave', 'point', 'nod', 'think', 'celebrate', 'shrug'];
 export const MOVES: Move[] = ['drop', 'pop', 'slide', 'hop'];
 
+import { clamp01, smooth as smoothstep } from './ease.ts';
+import { pathOf } from './iso.ts';
+
 const NS = 'http://www.w3.org/2000/svg';
 const TAU = Math.PI * 2;
-const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
-const smooth = (x: number) => { const t = clamp01(x); return t * t * (3 - 2 * t); };
+const smooth = (x: number) => smoothstep(0, 1, x);
 const expoOut = (x: number) => (x >= 1 ? 1 : 1 - Math.pow(2, -10 * clamp01(x)));
 const f1 = (v: number) => (Math.round(v * 10) / 10).toString();
 
@@ -74,7 +76,6 @@ function shapeOf(kind: BodyKind): Shape {
   const hh = Math.max(...pts.map((p) => p[1]));
   return { pts, hw, hh, faceY };
 }
-const pathOf = (pts: [number, number][]) => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${f1(x)} ${f1(y)}`).join('') + 'Z';
 /** The body's half-width at height y (its widest point within ±6). */
 const widthAt = (s: Shape, y: number) => Math.max(10, ...s.pts.filter((p) => Math.abs(p[1] - y) < 6).map((p) => Math.abs(p[0])));
 
@@ -112,18 +113,18 @@ function visemeIn(word: string, p: number): Viseme {
   return visemeOf(letters.at(-1)!);
 }
 
-// ---- Fallback voice helpers (the stage's kit passes its own) --------------------------------------------
+// ---- Voice helpers: the stage's kit.mouth and kit.blink, and the rig's own when it has no kit -----------
 
-function mouthFrom(words: () => Word[]) {
-  return (t: number) => {
-    const w = words().find((x) => t >= x.start && t < x.end);
-    if (!w) return 0;
-    const syl = Math.max(1, (w.word.match(/[aeiouyáéíóúü]+/gi) || []).length);
-    const p = (t - w.start) / Math.max(0.05, w.end - w.start);
-    return 0.25 + 0.75 * Math.abs(Math.sin(Math.PI * syl * p));
-  };
+/** How open a speaking mouth is (0–1) at time t: shut between words, about once per syllable within one. */
+export function mouthAt(words: Word[], t: number) {
+  const w = words.find((x) => t >= x.start && t < x.end);
+  if (!w) return 0;
+  const syl = Math.max(1, (w.word.match(/[aeiouyáéíóúü]+/gi) || []).length);
+  const p = (t - w.start) / Math.max(0.05, w.end - w.start);
+  return 0.25 + 0.75 * Math.abs(Math.sin(Math.PI * syl * p));
 }
-function blinkAt(t: number, seed = 1) {
+/** Eyes shut for ~0.12 s every 2.8–4.4 s, the same on every render. */
+export function blinkAt(t: number, seed = 1) {
   let at = 1.2 + (seed % 7) * 0.31;
   for (let i = 0; at <= t; i++) {
     if (t < at + 0.12) return true;
@@ -181,7 +182,7 @@ export function character(el: HTMLElement, lookIn: Look = {}, env: Env = {}): Ch
   const look = { name: lookIn.name, body: lookIn.body ?? 'round', colors, eyes: lookIn.eyes ?? 'oval', brows: lookIn.brows ?? true, accessory: lookIn.accessory ?? 'none', arms: lookIn.arms ?? true, feet: lookIn.feet ?? true } as Character['look'];
   if (!['blob', 'round', 'pill', 'drop', 'box'].includes(look.body)) throw new Error(`character: no body "${look.body}" (blob, round, pill, drop, box)`);
   const words = env.words ?? (() => []);
-  const mouthAmp = env.mouth ?? mouthFrom(words);
+  const mouthAmp = env.mouth ?? ((t: number) => mouthAt(words(), t));
   const blink = env.blink ?? blinkAt;
   const sh = shapeOf(look.body);
   const FEET = look.feet ? 12 : 0;
@@ -222,7 +223,7 @@ export function character(el: HTMLElement, lookIn: Look = {}, env: Env = {}): Ch
       <g class="body">
         <g class="acc-pivot" transform="translate(0 ${f1(topY + 4)})">${accessory}</g>
         ${arm('back')}
-        <path d="${pathOf(sh.pts)}" fill="${colors.body}"/>
+        <path d="${pathOf(sh.pts, true)}" fill="${colors.body}"/>
         <ellipse cx="${f1(-hw * 0.42)}" cy="${f1(-sh.hh * 0.62)}" rx="${f1(hw * 0.3)}" ry="${f1(sh.hh * 0.16)}" transform="rotate(-24 ${f1(-hw * 0.42)} ${f1(-sh.hh * 0.62)})" fill="#fff" opacity=".16"/>
         <g class="face">
           <ellipse class="cheek" cx="${f1(-eyeW - 11)}" cy="${f1(eyeY + 14)}" rx="9" ry="5" fill="${colors.accent}"/>
@@ -239,11 +240,13 @@ export function character(el: HTMLElement, lookIn: Look = {}, env: Env = {}): Ch
     </g>`;
   el.appendChild(svg);
   const q = (s: string) => svg.querySelector(s) as SVGElement | null;
+  const armOf = (g: SVGElement | null) => g && { bone: g.querySelector('.bone')!, hand: g.querySelector('.hand')! };
   const parts = {
     shadow: q('.shadow')!, root: q('.root')!, body: q('.body')!, acc: q('.acc'), face: q('.face')!,
     cheeks: [...svg.querySelectorAll('.cheek')] as SVGElement[], mouth: q('.mouth')!, tongue: q('.tongue')!,
-    eyes: [q('.eye-l')!, q('.eye-r')!], brows: [q('.brow-l'), q('.brow-r')], feet: [q('.foot-l'), q('.foot-r')],
-    arms: { back: q('.arm-back'), front: q('.arm-front') },
+    eyes: [q('.eye-l')!, q('.eye-r')!].map((e) => ({ ball: e.querySelector('.ball')!, glint: e.querySelector('.glint')!, lid: e.querySelector('.lid')! })),
+    brows: [q('.brow-l'), q('.brow-r')], feet: [q('.foot-l'), q('.foot-r')],
+    arms: { back: armOf(q('.arm-back')), front: armOf(q('.arm-front')) },
   };
 
   // Offscreen distances (in rig units) for entrances and exits, from where the element sits.
@@ -322,7 +325,8 @@ export function character(el: HTMLElement, lookIn: Look = {}, env: Env = {}): Ch
   const rest = (s: 1 | -1, t: number): V => [s * (shoulderX + 12), shoulderY + 40 + 1.5 * Math.sin(t * 1.9 + s)];
 
   type Rig = { hands: Record<'1' | '-1', V>; lean: number; dy: number; face: Partial<Face>; nod: number };
-  const gesturePose = (t: number): Rig => {
+  const gesturePose = (t: number, base?: Face): Rig => {
+    const baseFace = () => (base ??= faceAt(t));
     const hands: Record<'1' | '-1', V> = { '1': rest(1, t), '-1': rest(-1, t) };
     const r: Rig = { hands, lean: 0, dy: 0, face: {}, nod: 0 };
     const reach = (s: 1 | -1, target: V, w: number) => { hands[String(s) as '1' | '-1'] = [lerp(hands[String(s) as '1' | '-1'][0], target[0], w), lerp(hands[String(s) as '1' | '-1'][1], target[1], w)]; };
@@ -330,7 +334,7 @@ export function character(el: HTMLElement, lookIn: Look = {}, env: Env = {}): Ch
       const w = weightOf(g, t);
       if (!w) continue;
       const u = t - g.t0;
-      const setFace = (f: Partial<Face>) => { for (const [k, v] of Object.entries(f)) r.face[k as keyof Face] = lerp((r.face[k as keyof Face] as number | undefined) ?? (faceAt(t)[k as keyof Face]), v as number, w); };
+      const setFace = (f: Partial<Face>) => { for (const [k, v] of Object.entries(f)) r.face[k as keyof Face] = lerp((r.face[k as keyof Face] as number | undefined) ?? baseFace()[k as keyof Face], v as number, w); };
       if (g.act === 'wave') {
         const s = side === 1 ? -1 : 1;   // the hand away from the near edge waves
         const S = shoulder(s);
@@ -369,8 +373,8 @@ export function character(el: HTMLElement, lookIn: Look = {}, env: Env = {}): Ch
     return r;
   };
   // The body's own idle (breath, sway) plus what gestures add; used for follow-through too.
-  const bodyAt = (t: number) => {
-    const g = gesturePose(t);
+  const bodyAt = (t: number, face?: Face) => {
+    const g = gesturePose(t, face);
     const talking = speak && t >= speak.from && t <= speak.to && mouthAmp(t) > 0;
     return { g, sway: 1.4 * Math.sin((t * TAU) / 5.3) + g.lean, breath: Math.sin((t * TAU) / 3.4), bob: talking ? 1.6 * Math.sin(t * 9) : 0 };
   };
@@ -380,8 +384,9 @@ export function character(el: HTMLElement, lookIn: Look = {}, env: Env = {}): Ch
     const p = rootPose(t);
     svg.style.opacity = String(p.alpha);
     if (p.alpha <= 0) return;
-    const b = bodyAt(t);
-    const face = { ...faceAt(t), ...b.g.face } as Face;
+    const base = faceAt(t);
+    const b = bodyAt(t, base);
+    const face = { ...base, ...b.g.face } as Face;
     setT(parts.root, `translate(${f1(100 + p.x)} ${f1(GROUND + p.y + b.g.dy)}) rotate(${f1(p.rot)}) scale(${p.sx.toFixed(3)} ${p.sy.toFixed(3)})`);
     // The shadow stays on the ground, smaller the higher the character is.
     const lift = clamp01(-(p.y + b.g.dy) / 220);
@@ -404,9 +409,8 @@ export function character(el: HTMLElement, lookIn: Look = {}, env: Env = {}): Ch
     // Face: head tilt and nod move the features together.
     setT(parts.face, `translate(${f1(face.lookX * 2)} ${f1(face.lookY * 1.5 + b.g.nod)}) rotate(${f1(face.tilt)} 0 ${f1(eyeY)})`);
     const shut = blink(t, 3);
-    for (const [i, eye] of parts.eyes.entries()) {
+    for (const [i, { ball, glint, lid }] of parts.eyes.entries()) {
       const s = i ? 1 : -1, cx = s * eyeW + face.lookX * 3, cy = eyeY + face.lookY * 2.5;
-      const ball = eye.querySelector('.ball')!, glint = eye.querySelector('.glint')!, lid = eye.querySelector('.lid')!;
       const [rx, ry] = look.eyes === 'dot' ? [5.6, 5.6] : [7.4, 9.6];
       const arcEyes = look.eyes === 'arc' || face.happyEyes > 0.5;
       const open = !shut && !arcEyes;
@@ -462,9 +466,8 @@ export function character(el: HTMLElement, lookIn: Look = {}, env: Env = {}): Ch
         const S = shoulder(s);
         const { e, h } = ik(S, b.g.hands[String(s) as '1' | '-1'], L1, L2, s);
         const c: V = [2 * e[0] - (S[0] + h[0]) / 2, 2 * e[1] - (S[1] + h[1]) / 2];
-        node.querySelector('.bone')!.setAttribute('d', `M${f1(S[0])} ${f1(S[1])} Q${f1(c[0])} ${f1(c[1])} ${f1(h[0])} ${f1(h[1])}`);
-        const hand = node.querySelector('.hand')!;
-        hand.setAttribute('cx', f1(h[0])); hand.setAttribute('cy', f1(h[1]));
+        node.bone.setAttribute('d', `M${f1(S[0])} ${f1(S[1])} Q${f1(c[0])} ${f1(c[1])} ${f1(h[0])} ${f1(h[1])}`);
+        node.hand.setAttribute('cx', f1(h[0])); node.hand.setAttribute('cy', f1(h[1]));
       }
     }
   };
@@ -520,6 +523,7 @@ export function character(el: HTMLElement, lookIn: Look = {}, env: Env = {}): Ch
       return c;
     },
     aim(x, y) {
+      if (!gestures.some((g) => g.act === 'point')) return;
       const tb = toBody(x, y);
       for (const g of gestures) if (g.act === 'point') { g.target = tb; g.side = tb[0] >= 0 ? 1 : -1; }
     },

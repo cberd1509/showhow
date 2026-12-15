@@ -3,4 +3,4 @@
 export { sticker, ICON_NAMES, MOTION_NAMES } from './sticker.ts';
 export * as iso from './iso.ts';
 export { smooth, burst, settle, EASES } from './ease.ts';
-export { character, MOODS, ACTS, MOVES } from './character.ts';
+export { character, mouthAt, blinkAt, MOODS, ACTS, MOVES } from './character.ts';
