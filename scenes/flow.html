@@ -84,6 +84,7 @@
 
     // Layout: columns spread across the width, rows centred in each column.
     const nodes = data.nodes;
+    const hasPackets = !!data.packets?.length;
     const cols = Math.max(...nodes.map((n) => n.col)) + 1;
     const colW = area.w / cols;
     const rowH = area.h / cols;
@@ -207,7 +208,7 @@
         world.appendChild(lab);
         tl.from(lab, { opacity: 0, scale: 0.9, duration: 0.4, ease: 'back.out(2)' }, t + 0.4);
       }
-      if (data.pulses ?? !data.packets) {
+      if (data.pulses ?? !hasPackets) {
         const dot = document.createElementNS(NS, 'circle');
         dot.setAttribute('r', 6);
         dot.setAttribute('class', 'pulse');
@@ -221,6 +222,8 @@
 
     // Packets: a dot or chip that runs one edge on its cue.
     const lights = nodes.filter((n) => n.cue).map((n) => ({ id: n.id, t: when[n.id] + 0.15 }));
+    // A packet whose cue is missing from the narration follows the previous one rather than piling onto it.
+    let next = 0;
     for (const p of data.packets || []) {
       const fwd = paths[`${p.from}>${p.to}`], edge = fwd || paths[`${p.to}>${p.from}`];
       if (!edge) throw new Error(`showhow:flow: packet ${p.from} → ${p.to} has no edge between those nodes`);
@@ -229,9 +232,11 @@
       chip.className = 'packet';
       chip.innerHTML = p.label ? `<b>${esc(p.label)}</b>` : '<i></i>';
       world.appendChild(chip);
-      // Never before its edge has drawn.
-      const t = Math.max(edge.t + 0.7, p.cue ? at(p.cue, 0) : 0);
-      const run = Math.min(1.3, Math.max(0.6, duration - t - 0.25));
+      // Never before its edge has drawn, and always done (with its fade) by the scene's end.
+      const want = Math.max(edge.t + 0.7, p.cue ? at(p.cue, next) : next);
+      const run = Math.min(1.3, Math.max(0.6, duration - want - 0.25));
+      const t = Math.max(0, Math.min(want, duration - run - 0.25));
+      next = t + run + 0.3;
       const s = { u: 0 };
       const place = () => {
         const q = path.getPointAtLength(len * (fwd ? s.u : 1 - s.u));
@@ -247,16 +252,20 @@
     }
 
     // Focus + context: the spoken node lights up, the rest dim, all return to full at the end.
-    if (lights.length && (data.focus ?? !!data.packets)) {
+    if (lights.length && (data.focus ?? hasPackets)) {
       lights.sort((a, b) => a.t - b.t);
+      // fromTo with each step's explicit start, so seeking to any frame in any order gives the same picture.
+      const was = Object.fromEntries(nodes.map((n) => [n.id, { o: 1, s: 1, r: 0 }]));
       const light = (id, t) => nodes.forEach((n) => {
-        const on = id === null || n.id === id;
-        tl.to(wrap[n.id], { opacity: on ? 1 : 0.4, scale: id !== null && on ? 1.05 : 1, duration: 0.45, ease: 'power2.out', overwrite: false }, t);
-        tl.to(el[n.id].querySelector('.ring'), { opacity: id !== null && on ? 1 : 0, duration: 0.45 }, t);
+        const on = id === null || n.id === id, f = was[n.id];
+        const to = { o: on ? 1 : 0.4, s: id !== null && on ? 1.05 : 1, r: id !== null && on ? 1 : 0 };
+        tl.fromTo(wrap[n.id], { opacity: f.o, scale: f.s }, { opacity: to.o, scale: to.s, duration: 0.45, ease: 'power2.out', immediateRender: false }, t);
+        tl.fromTo(el[n.id].querySelector('.ring'), { opacity: f.r }, { opacity: to.r, duration: 0.45, immediateRender: false }, t);
+        was[n.id] = to;
       });
       lights.forEach((l) => light(l.id, l.t));
-      const end = Math.max(lights[lights.length - 1].t + 2.2, duration - 1.1);
-      if (end < duration - 0.3) light(null, end);
+      // Always back to full before the end, even when the last light comes late.
+      light(null, Math.min(Math.max(lights[lights.length - 1].t + 0.6, duration - 1.1), duration - 0.5));
     }
     return tl;
   };
@@ -292,8 +301,24 @@
       tl.fromTo(l, { opacity: 0 }, { opacity: 1, duration: 0.8 }, 0.7 + i * 0.12);
     });
     const step = Math.min(innerHeight > innerWidth ? 220 : 170, (y1 - y0 - 40) / Math.max(1, msgs.length));
+    if (step < 60) throw new Error(`showhow:flow: ${msgs.length} messages do not fit a sequence diagram here (at most ${Math.floor((y1 - y0 - 40) / 60)}); split it into two scenes`);
     const first = 1.6, gap = Math.max(0.9, Math.min(2.2, (duration - first - 1.5) / Math.max(1, msgs.length)));
+    // When each arrow starts: on its cue, at least 0.6s apart, and every one drawn by duration - 0.8
+    // (compressing the tail if the cues run late) so the final fade-back always plays.
+    const times = [];
+    msgs.forEach((m, i) => times.push(Math.max((times[i - 1] ?? 0) + 0.6, 1.2, m.cue ? at(m.cue, first + i * gap) - 0.1 : first + i * gap)));
+    const limit = duration - 1.4, minGap = Math.min(0.6, (limit - 1.2) / Math.max(1, msgs.length));
+    for (let i = times.length - 1; i >= 0; i--) times[i] = Math.max(0, Math.min(times[i], i === times.length - 1 ? limit : times[i + 1] - minGap));
     let last = 0;
+    const was = Object.fromEntries(actors.map((a) => [a.id, { o: 1, s: 1, r: 0 }]));
+    // The active actor: fromTo from each step's explicit start, so out-of-order seeking is safe.
+    const light = (id, t) => actors.forEach((a) => {
+      const on = id === null || a.id === id, f = was[a.id];
+      const to = { o: on ? 1 : 0.55, s: id !== null && on ? 1.05 : 1, r: id !== null && on ? 1 : 0 };
+      tl.fromTo(wrap[a.id], { opacity: f.o, scale: f.s }, { opacity: to.o, scale: to.s, duration: 0.3, ease: 'power2.out', immediateRender: false }, t);
+      tl.fromTo(ring[a.id], { opacity: f.r }, { opacity: to.r, duration: 0.3, immediateRender: false }, t);
+      was[a.id] = to;
+    });
     const drawn = [];
     msgs.forEach((m, i) => {
       if (cx[m.from] == null || cx[m.to] == null) throw new Error(`showhow:flow: message ${m.from} → ${m.to} names an actor that does not exist`);
@@ -309,7 +334,7 @@
       head.setAttribute('d', `M${x2 - ed * 16},${ey - 10} L${x2},${ey} L${x2 - ed * 16},${ey + 10}`);
       head.setAttribute('class', 'msg');
       svg.appendChild(head);
-      const t = Math.max(last + 0.6, 1.2, m.cue ? at(m.cue, first + i * gap) - 0.1 : first + i * gap);
+      const t = times[i];
       last = t;
       drawn.forEach((g) => tl.to(g, { opacity: 0.45, duration: 0.4 }, t));
       tl.from(path, { drawSVG: '0%', duration: 0.6, ease: 'power2.inOut' }, t);
@@ -327,18 +352,11 @@
       }
       drawn.push(...group);
       kit.sfx(t, 'slide', 0.12);
-      // The active actor: sender while the arrow draws, receiver once it lands.
-      const light = (id, at2) => actors.forEach((a) => {
-        tl.to(wrap[a.id], { opacity: a.id === id ? 1 : 0.55, scale: a.id === id ? 1.05 : 1, duration: 0.3, ease: 'power2.out' }, at2);
-        tl.to(ring[a.id], { opacity: a.id === id ? 1 : 0, duration: 0.3 }, at2);
-      });
+      // Sender while the arrow draws, receiver once it lands.
       light(m.from, t);
       if (!self) light(m.to, t + 0.55);
     });
-    if (msgs.length && last + 2 < duration - 0.3) actors.forEach((a) => {
-      tl.to(wrap[a.id], { opacity: 1, scale: 1, duration: 0.5 }, Math.max(last + 2, duration - 1.1));
-      tl.to(ring[a.id], { opacity: 0, duration: 0.5 }, Math.max(last + 2, duration - 1.1));
-    });
+    if (msgs.length) light(null, Math.min(Math.max(last + 2, duration - 1.1), duration - 0.5));
     return tl;
   }
 </script>
