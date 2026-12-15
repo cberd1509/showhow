@@ -240,7 +240,7 @@ Preview with `showhow scene`. A scene can also paint its own full-frame backgrou
 - **motion.dev** (preloaded as `Motion` in every scene; https://motion.dev/docs): real springs and inertia (`Motion.animate(el, { x: [0, 400] }, { type: 'spring', stiffness, damping })`), sequences, `Motion.stagger()`, and helpers (`spring`, `interpolate`, `mix`, `wrap`, easings). Pass an animation to `kit.motion(tl, controls, at)` to drive it from the scene's timeline. Prefer springs for things with weight (characters landing, cards settling).
 - **GSAP 3** (preloaded): the timeline your own scenes return; DrawSVG, MotionPath, MorphSVG, SplitText, CustomEase.
 - **Any npm library** in your own scene: `<script type="module">import * as THREE from 'https://esm.sh/three@0.170.0'</script>`, pinned to a version. The virtual clock makes its animation loop render frame by frame.
-Licenses travel with the code: React Bits is MIT + Commons Clause (use in the person's video; don't resell the component), HyperFrames Apache-2.0, motion.dev MIT. Say which components a video uses when you deliver it.
+Licenses travel with the code: React Bits is MIT + Commons Clause (use in the person's video; don't resell the component), HyperFrames Apache-2.0, motion.dev MIT. The built-in stickers (fun-isometric, Kelvin Adithya), `kit.iso` (anatomy) and the `iso` scene's technique (iart.ai) are MIT; their notices are in the source files. Say which components a video uses when you deliver it.
 
 **Brand personality.** A brand video should feel like the brand, not like a template in its colours. Look for what carries its personality and put it on screen: its mascot or characters, its illustration style, its voice in the copy (playful, dry, warm), its shapes (rounded, sharp), its sound. If the brand has characters, make them act: they enter with weight (squash and stretch), react to what happens (a plant that wilts, then cheers up), and speak the narration (`kit.lipsync`). Choose the narration voice to match (a playful voice for a playful brand). If the product's own pages draw something (a mascot, an icon set), draw it in the scenes from the same source, so the video and the product are one cast. See `examples/mossbit`.
 
@@ -256,6 +256,8 @@ Licenses travel with the code: React Bits is MIT + Commons Clause (use in the pe
 | `media` | A screen or clip the person supplied | `src`, `blur`, `focus: { x, y, w, h, label, cue }` |
 | `collage` | "What you learn here": 2–4 real panels, each labelled with what it tells you | `items: [{ lift, label, cue }]`, `title`, `retint: [fromHue, toHue]` |
 | `terminal` | A command run in a terminal: typed, its questions answered, output streaming, downloads filling | `window`, `lines: [{ cmd \| ask+answer \| out+tone \| progress+seconds \| blank, cue }]`, `cps` |
+| `iso` | What sits on what: an architecture, tiers, a stack; real UI as a layer | `layers: [{ label, sub, lift \| image, cue }]` (bottom first), `explode: { cue, gap }`, `grid` |
+| `icons` | 2–6 features or steps as animated sticker icons, each landing as it is named | `items: [{ icon, label, sub, motion, cue }]`, `columns` |
 
 `cue` is a word from that step's narration: the element lands when it's spoken. Use cues: they're what make a scene feel directed instead of slid in.
 
@@ -272,6 +274,13 @@ Licenses travel with the code: React Bits is MIT + Commons Clause (use in the pe
     // kit.lipsync(tl, ({ mouth, talking, blink }) => …): a character speaks this step's narration:
     //   mouth 0–1 per frame from the word timings, blink on a steady rhythm; draw the mouth from them
     // kit.retint(el, [fromHue, toHue]): saturated colours in that range take the accent
+    // kit.sticker(el, 'trophy', { motion: 'hop', at: at('win') }): an animated sticker icon (canvas, in the
+    //   theme's colours) that pops in at `at`; kit.stickerIcons / kit.stickerMotions list them
+    // kit.iso.draw(parts, { width, height, explode }) → { svg, anchors }: a small isometric object from
+    //   { kind: 'slab', plan: { x, y, w, d, r }, z, h, color, lift, ticks } and { kind: 'cylinder', cx, cy, r, z, h, … }
+    //   parts, shaded from one light and depth-sorted; redraw it in an onUpdate with explode 0→1 to take it apart
+    // kit.burst(age, rise, fall): a flash that decays; kit.settle(age, seconds, from, to): a critically damped
+    //   approach (no overshoot); kit.smooth(a, b, x). Eases 'EASY' 'POP' 'SNAP' 'OUT' work on any tween
     return tl;
   };
   // A <video> in a timeline scene (a lip-synced avatar, a product clip): seek it on every frame so it
@@ -289,6 +298,16 @@ Measure layout (positions for rings, arrows, labels) only after `await kit.ready
 - Combine properties only when they tell one story (slide + fade + un-blur = arrival). Counters ease out and never pass their value; digits are tabular.
 - Vary energy: quiet scenes make the hero moment land. Don't use a scene where a recorded step shows it better.
 - Sound: one effect per meaningful arrival, quiet (0.15–0.3), never on every word. The music bed is ducked under narration already.
+- Never frozen: `showhow scene` and `render` warn when a scene's foreground (backdrop hidden) doesn't change for more than 2.5 s (0.6 s with `style: trailer`).
+- Card titles land word by word as the narration says them; a title in the narration's own words lands best.
+
+**Pacing and look** (for trailers and launch videos especially):
+- Story arc: the problem (~20%), how it works (~45%), the payoff. No logo-first intro: open on the problem or the promise; the name comes with the reveal.
+- Narration at ~2.3 words per second; about 6 words on screen per beat.
+- At most 3 features. Numbers build to a crescendo: the biggest last.
+- Objects pop by scale (and overshoot), not by opacity alone.
+- Never stack two panels in the same spot; one thing per place on screen.
+- Transitions short and of one type for the whole video. Only the end card may hold still.
 
 Layout like a slide: one idea, large type, inside the title-safe area and above the bottom 190 px (captions). `render` checks every scene settled and refuses to continue if text leaves the safe area, collides, is clipped, sits under the captions, or the scene shows nothing. Before a full render, check each scene alone: `showhow scene <spec> <step>` writes a sheet of eight stills across its narration (real word timings, real lifts), lists its sounds and runs the layout check. Read the sheet: mid-motion frames matter as much as the settled one.
 
