@@ -5,7 +5,7 @@ import path from 'node:path';
 import { loadSpec, type Spec } from './spec.ts';
 import { outputDir, outputName } from './paths.ts';
 import { GEOMETRY } from './format.ts';
-import { checkScene, openStage, stageIssues, type StageIssues } from './stage.ts';
+import { checkScene, openStage, stageDrawer, stageIssues, type StageIssues } from './stage.ts';
 import { plainSay, readLines } from './voice.ts';
 import { Timeline, captionsOf, hasCornerCharacter } from './timeline.ts';
 import type { Capture } from './record.ts';
@@ -92,8 +92,9 @@ export async function render(file: string, opts: { compress?: boolean } = {}) {
   const done = new Promise<void>((res, rej) => ff.on('close', (code) => (code ? rej(new Error(`ffmpeg exited ${code}`)) : res())));
 
   const started = Date.now();
+  const drawFrame = stageDrawer(page);
   for (let n = 0; n < total; n++) {
-    await page.evaluate((s) => (window as any).draw(s), tl.state(n / FPS));
+    await drawFrame(tl.state(n / FPS));
     const jpg = await page.screenshot({ type: 'jpeg', quality: 95 });
     if (!ff.stdin.write(jpg)) await new Promise((r) => ff.stdin.once('drain', r));
     if (n % (FPS * 10) === 0 && n) console.log(`render: ${(n / FPS).toFixed(0)}s (${((Date.now() - started) / n).toFixed(0)} ms/frame)`);

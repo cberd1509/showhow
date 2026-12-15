@@ -36,6 +36,9 @@ steps:
           - { label: Engine, sub: Jobs and rules, cue: engine }
           - { label: App, sub: What people see, cue: app }
   - id: lifted
+    # Transitions (see the skill): zoom goes a level deeper, wipe opens a new part, match carries
+    # the engine node into the sequence's server, push moves along a row of charts.
+    transition: zoom
     say: Storage at the bottom, rules above it, and the checklist on top. Pull them apart, and each part stands on its own.
     scene:
       html: "showhow:iso"
@@ -47,6 +50,7 @@ steps:
           - { label: Checklist, lift: lifts/panel.html, cue: checklist }
         explode: { cue: apart }
   - id: icons
+    transition: { type: wipe }
     say: Write the plan, lock it down, and ship it. Then celebrate the win.
     scene:
       html: "showhow:icons"
@@ -78,6 +82,7 @@ steps:
           - { from: engine, to: db, cue: writes }
           - { from: engine, to: report, cue: report }
   - id: sequence
+    transition: { type: match, from: .node.core, to: "#world > .nw:nth-of-type(2) > .node" }
     say: The browser asks the server. The server reads from the database, which answers. Then the server replies to the browser.
     scene:
       html: "showhow:flow"
@@ -115,6 +120,7 @@ steps:
         highlight: { label: Tue, cue: Tuesday }
         note: Last 12 weeks · demo data
   - id: line
+    transition: push
     say: Build time fell every month this year, and by June it was half of where it started.
     scene:
       html: "showhow:chart"
@@ -128,6 +134,7 @@ steps:
         second: { label: Last year, points: [{ x: Jan, y: 13 }, { x: Feb, y: 13.5 }, { x: Mar, y: 14 }, { x: Apr, y: 13 }, { x: May, y: 14 }, { x: Jun, y: 14.5 }] }
         highlight: { label: Jun, cue: half }
   - id: donut
+    transition: { type: push, dir: up }
     say: Where does review time go? Mostly to tests, then to code review, and a little to the rest.
     scene:
       html: "showhow:chart"

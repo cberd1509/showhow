@@ -7,6 +7,7 @@ import type { Geometry } from './format.ts';
 import { CLOCK_SCRIPT } from './clock.ts';
 import { kitScript } from './kitbundle.ts';
 import { describeHolds, holdLimit, staticHolds } from './holds.ts';
+import type { DrawState } from './timeline.ts';
 
 const STAGE = path.resolve(import.meta.dirname, 'stage.html');
 
@@ -62,4 +63,51 @@ export async function checkScene(page: Page, state: (t: number) => object, durat
   const issues = await stageIssues(page, state(opts.settled ?? (duration * 7.5) / 8));
   issues.warnings.motion = motion;
   return issues;
+}
+
+type MatchBox = { x: number; y: number; w: number; h: number; bg: string; radius: number };
+
+/**
+ * Draws stage states, composing transitions: as a transition starts, the outgoing state is drawn where
+ * it already is (the live scene frame, a moment on from the last frame shown) and taken as one picture,
+ * held for the whole transition; then each frame draws only the incoming state with it. A match also
+ * measures its element in both scenes: in the outgoing one as it is left, and in the incoming one
+ * settled, drawn in a second frame so the live one starts clean at its own time. One drawer per render,
+ * called in time order: it keeps those pictures and boxes.
+ */
+export function stageDrawer(page: Page) {
+  const pictures = new Map<string, { image: string; crop?: string; rects?: { a: MatchBox; b: MatchBox } }>();
+  const shot = async () => `data:image/jpeg;base64,${(await page.screenshot({ type: 'jpeg', quality: 95 })).toString('base64')}`;
+  const draw = (s: object) => page.evaluate((st) => (window as any).draw(st), s);
+  const measure = async (selector: string, alt: boolean, what: string) => {
+    const box = (await page.evaluate(([sel, a]) => (window as any).measureMatch(sel, a), [selector, alt] as const)) as MatchBox | null;
+    if (!box || box.w < 1 || box.h < 1) throw new Error(`transition match: ${what} "${selector}" ${box ? 'has no size' : 'matches nothing'} there`);
+    return box;
+  };
+  return async (s: DrawState) => {
+    const tr = s.transition;
+    if (!tr) return draw(s);
+    const { from, ...rest } = tr;
+    let pic = pictures.get(tr.key);
+    if (!pic) {
+      // One corner character across both steps (the same run) stays in its frame above the transition,
+      // not also in the picture.
+      const same = !!from.character && from.character.key === s.character?.key;
+      await draw(same ? { ...from, character: undefined } : from);
+      if (tr.match) {
+        const [prevId, id] = tr.key.split('>');
+        const a = await measure(tr.match.from, false, `from (in "${prevId}")`);
+        const crop = await shot();
+        // The scene behind the flying element, without it.
+        await page.evaluate((sel) => (window as any).hideMatch(sel, false, true), tr.match.from);
+        const image = await shot();
+        await page.evaluate(() => (window as any).hideMatch(null, false, false));
+        await draw({ camera: s.camera, t: s.t, scene: tr.match.toScene, alt: true });
+        const b = await measure(tr.match.to, true, `to (in "${id}")`);
+        pic = { image, crop, rects: { a, b } };
+      } else pic = { image: await shot() };
+      pictures.set(tr.key, pic);
+    }
+    return draw({ ...s, transition: { ...rest, ...pic } });
+  };
 }
