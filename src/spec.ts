@@ -290,8 +290,9 @@ export interface Spec {
    * speaks the narrator's lines (a step with its own `voice` is someone else talking: it listens),
    * points at highlights on recorded steps and idles over scenes. `except` lists steps it leaves for
    * (another character or a real person in focus, a scene showing the mascot large); scenes that draw
-   * the character themselves (`showhow:character`, or a scene calling `kit.character`) are left out on
-   * their own. `corner` defaults to br, `point: false` keeps it from pointing anywhere.
+   * the character themselves (`showhow:character`, or an html, react or hyperframes scene whose file, or
+   * a local script or module it loads, calls `character(`) are left out on their own; any other way of
+   * drawing it needs `except`. `corner` defaults to br, `point: false` keeps it from pointing anywhere.
    */
   host?: Host;
   privacy?: { blur?: string[] };

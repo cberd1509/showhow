@@ -6,7 +6,7 @@ import { GEOMETRY } from './format.ts';
 import { blockPage, reactPage } from './bundle.ts';
 import type { Capture } from './record.ts';
 import type { Box, Event } from './runner.ts';
-import type { Line } from './voice.ts';
+import { defaultVoice, speakerOf, type Line } from './voice.ts';
 
 /**
  * Maps the recording onto the video. Capture time is the wall clock of the
@@ -493,28 +493,43 @@ export class Timeline {
     return !!this.cornerOf(p);
   }
 
-  /** A scene that draws the mascot itself (the character scene, or a page calling kit.character): no corner one over it. */
+  /**
+   * A scene that draws the mascot itself (the character scene, or a page, React component or HyperFrames
+   * block calling `character(`, as kit.character or an imported one): no corner one over it. Its own
+   * file is read, and the local scripts and modules it loads one level down. A scene that draws it some
+   * other way is left out with host.except.
+   */
   private drawsOwn = new Map<string, boolean>();
   private drawsCharacter(step: Step): boolean {
-    const html = step.scene?.html;
-    if (!html) return false;
-    if (html.startsWith('showhow:')) return html === 'showhow:character';
-    let hit = this.drawsOwn.get(html);
+    const sc = step.scene;
+    const src = sc?.html ?? sc?.react ?? sc?.hyperframes;
+    if (!src) return false;
+    if (src.startsWith('showhow:')) return src === 'showhow:character';
+    let hit = this.drawsOwn.get(src);
     if (hit === undefined) {
-      try {
-        hit = /kit\.character\s*\(/.test(readFileSync(path.resolve(this.specDir, html), 'utf8'));
-      } catch {
-        hit = false;
-      }
-      this.drawsOwn.set(html, hit);
+      const file = path.resolve(this.specDir, src);
+      const read = (f: string) => {
+        try {
+          return readFileSync(f, 'utf8');
+        } catch {
+          return '';
+        }
+      };
+      const calls = (text: string) => /\bcharacter\s*\(/.test(text);
+      const text = read(file);
+      // <script src="x.js"> and relative imports: the files a scene's drawing usually lives in.
+      const refs = [...text.matchAll(/(?:\bsrc\s*=\s*|\bfrom\s+|\bimport\s*\(?\s*)["'](\.{0,2}\/?[^"':?#]+\.(?:m?js|jsx|tsx?))["']/g)].map((m) => m[1]);
+      hit = calls(text) || refs.some((r) => calls(read(path.resolve(path.dirname(file), r))));
+      this.drawsOwn.set(src, hit);
     }
     return hit;
   }
 
-  /** A step spoken by someone other than the narrator: its own voice, differing from the spec's. */
+  /** A step spoken by someone other than the narrator: its own voice, differing from the spec's once defaults are filled in. */
   private otherVoice(step: Step): boolean {
-    const v = step.voice, base = this.spec.voice ?? {};
-    return !!v && ((v.voice ?? base.voice) !== base.voice || (v.provider ?? base.provider) !== base.provider);
+    if (!step.voice) return false;
+    const a = speakerOf(this.spec.voice, step), b = speakerOf(this.spec.voice, { ...step, voice: undefined });
+    return a.provider !== b.provider || (a.voice ?? defaultVoice(a.provider)) !== (b.voice ?? defaultVoice(b.provider));
   }
 
   /** The corner character: its run of steps (consecutive steps that have it, in one corner), timed from the run's start. */

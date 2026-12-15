@@ -25,7 +25,7 @@
     const size = Math.min(cw, ch * 0.83);
     const AGE = 2;
     // When each gesture reads best, seconds after it starts.
-    const PEAK = { wave: 0.8, point: 1.0, nod: 0.15, think: 1.0, celebrate: 0.26, shrug: 0.8 };
+    const PEAK = { wave: 0.8, point: 1.0, nod: 0.15, think: 1.0, celebrate: 0.26, shrug: 0.8, listen: 1.0 };
     const add = (cls, text, x, y, w) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; Object.assign(d.style, { left: `${x}px`, top: `${y}px`, width: `${w}px` }); document.body.appendChild(d); return d; };
     acts.forEach((a, j) => add('col', a, left + j * cw, top - 40, cw));
     moods.forEach((m, i) => add('row', m, 20, top + i * ch + ch / 2 - 16, left - 40));

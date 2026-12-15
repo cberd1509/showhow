@@ -103,6 +103,9 @@
   .vertical #card.chapter .text, .vertical #card.wide .text { top: 120px; bottom: 420px; height: auto; }
   .vertical #shotwrap { right: auto; left: 80px; top: 1130px; width: 920px; height: 518px; margin-top: 0; }
   .vertical #card p, .vertical #card li { font-size: 38px; }
+  /* Vertical, with a host: the character stands below the text, in the shot's row: the shot shrinks to the other side. */
+  .vertical #card.host-br #shotwrap { width: 600px; height: 338px; }
+  .vertical #card.host-bl #shotwrap { left: auto; right: 80px; width: 600px; height: 338px; }
 </style>
 </head>
 <body>
@@ -361,6 +364,16 @@
     };
     const hit = (a, b, slack = 2) => a.right > b.left + 2 && a.left < b.right - 2 && a.bottom > b.top + slack && a.top < b.bottom - slack;
     const say = (el) => `"${el.textContent.trim().slice(0, 48)}"`;
+    // Scene text entirely clipped away by an overflow-hidden parent (a phone screen, a mask) isn't on screen.
+    const shown = (el, g) => {
+      const doc = el.ownerDocument, win = doc.defaultView;
+      for (let a = el.parentElement; a && a !== doc.body; a = a.parentElement) {
+        if (win.getComputedStyle(a).overflow === 'visible') continue;
+        const r = a.getBoundingClientRect();
+        if (g.right <= r.left || g.left >= r.right || g.bottom <= r.top || g.top >= r.bottom) return false;
+      }
+      return true;
+    };
     const card = $('card');
     if (Number(card.style.opacity) > 0) {
       const shot = $('shotwrap').style.display !== 'none' ? $('shot').getBoundingClientRect() : null;
@@ -383,15 +396,6 @@
       // Seen: not hidden, and not faded out by itself or anything around it.
       const blocks = [...doc.body.querySelectorAll('*')].filter((el) =>
         [...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim()) && frame.contentWindow.getComputedStyle(el).visibility !== 'hidden' && opacityOf(el, frame.contentWindow) > 0.05);
-      // Text entirely clipped away by an overflow-hidden parent (a phone screen, a mask) isn't on screen.
-      const shown = (el, g) => {
-        for (let a = el.parentElement; a && a !== doc.body; a = a.parentElement) {
-          if (frame.contentWindow.getComputedStyle(a).overflow === 'visible') continue;
-          const r = a.getBoundingClientRect();
-          if (g.right <= r.left || g.left >= r.right || g.bottom <= r.top || g.top >= r.bottom) return false;
-        }
-        return true;
-      };
       const boxes = blocks.map((el) => ({ el, g: glyphs(el) })).filter((b) => b.g.right > b.g.left && shown(b.el, b.g));
       // No text is fine when the scene draws something sizeable (a character, an illustration).
       const drawn = () => [...doc.querySelectorAll('svg, canvas, img, video')].some((el) => { const r = el.getBoundingClientRect(); return r.width * r.height > 40000 && opacityOf(el, frame.contentWindow) > 0.05; });
@@ -449,7 +453,7 @@
         const seen = (el) => win.getComputedStyle(el).visibility !== 'hidden' && opacityOf(el, win) > 0.05;
         // Text, line by line; and pictures (lifts, images, drawings), but not one the size of the frame (a background).
         const text = [...doc.body.querySelectorAll('*')].find((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim()) && seen(el) && (() => {
-          const r = doc.createRange(); r.selectNodeContents(el); return [...r.getClientRects()].some((q) => q.width > 1 && hit(body, q, 4));
+          const r = doc.createRange(); r.selectNodeContents(el); return [...r.getClientRects()].some((q) => q.width > 1 && hit(body, q, 4) && shown(el, q));
         })());
         const big = G.width * G.height * 0.4;
         const pic = !text && [...doc.querySelectorAll('[data-lift], img, canvas, video, svg')].find((el) => {
