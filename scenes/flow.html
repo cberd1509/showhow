@@ -11,8 +11,20 @@
              columns go left to right; rows stack within a column (default: order)
     edges:   [{ from, to, label?, cue? }]   drawn once both ends are on screen
     groups:  [{ label, nodes: [ids] }]      a dashed frame around related nodes
-    pulses:  true (default) — dots travel the edges once they are drawn, so the flow reads as live
+    pulses:  true (default unless `packets` is set) — dots loop the edges once drawn, so the flow reads as live
+    packets: [{ from, to, cue, label? }]  a dot (or a chip with `label`) travels the edge from → to
+             when the narration says `cue`; the edge may be drawn either way round
+    focus:   true lights up the node being spoken (on its `cue`: accent ring, slight lift) and dims
+             the rest to 40%, so the eye follows the narration; a packet lights its `to` node on
+             arrival. All return to full in the last second. Default: on when `packets` is set, else
+             off (so older specs render as before); `focus: false` turns it off.
   Each node lands when the narration says its `cue` (else column by column).
+
+  mode: sequence — a sequence diagram instead of a flow:
+    actors:   [{ id, label, sub? }]               left to right, each with a dashed lifeline
+    messages: [{ from, to, label?, cue? }]        one arrow at a time, top to bottom, on its cue
+             (else evenly paced); the sender lights up, then the receiver when the arrow lands;
+             earlier arrows fade back so the current one reads. from == to draws a self-call loop.
 -->
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -30,7 +42,8 @@
   .glabel { position: absolute; font-size: 20px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: color-mix(in srgb, var(--accent) 45%, var(--text, #fff)); }
   .elabel { position: absolute; transform: translate(-50%, -50%); padding: 6px 12px; border-radius: 8px; font-size: 19px; font-weight: 600; white-space: nowrap;
     background: var(--bg, #12141c); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); color: var(--soft); }
-  .node { position: absolute; padding: 20px 24px; border-radius: 18px; background: var(--surface); backdrop-filter: blur(10px);
+  .nw { position: absolute; }
+  .node { position: relative; padding: 20px 24px; border-radius: 18px; background: var(--surface); backdrop-filter: blur(10px);
     box-shadow: inset 0 0 0 1px var(--line), 0 20px 50px rgba(0,0,0,.35); }
   .node b { display: block; font-size: 29px; font-weight: 700; letter-spacing: -.015em; line-height: 1.15; }
   .node span { display: block; margin-top: 6px; font-size: 21px; line-height: 1.3; color: var(--muted); }
@@ -38,7 +51,15 @@
   .node.core b { color: var(--on-accent, #fff); }
   .node.core span { color: color-mix(in srgb, var(--on-accent, #fff) 85%, transparent); }
   .node.output { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent), 0 20px 50px rgba(0,0,0,.35); }
-  @media (max-aspect-ratio: 1/1) { #head { left: 80px; right: 80px; top: 180px; } .node b { font-size: 30px; } }
+  .ring { position: absolute; inset: -7px; border-radius: 24px; pointer-events: none; opacity: 0;
+    box-shadow: 0 0 0 3px var(--accent), 0 0 44px color-mix(in srgb, var(--accent) 55%, transparent); }
+  .packet { position: absolute; transform: translate(-50%, -50%); z-index: 5; }
+  .packet i { display: block; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent), 0 0 24px var(--accent); }
+  .packet b { display: block; padding: 7px 14px; border-radius: 999px; font-size: 19px; font-weight: 700; white-space: nowrap; background: var(--accent); color: var(--on-accent, #fff); box-shadow: 0 0 26px color-mix(in srgb, var(--accent) 70%, transparent); }
+  .life { fill: none; stroke: color-mix(in srgb, var(--text, #fff) 30%, transparent); stroke-width: 2; stroke-dasharray: 6 10; }
+  .msg { fill: none; stroke: color-mix(in srgb, var(--accent) 70%, var(--text, #fff)); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+  .mlabel { position: absolute; transform: translate(-50%, -100%); padding-bottom: 10px; font-size: 23px; font-weight: 600; white-space: nowrap; color: var(--text, #fff); }
+  @media (max-aspect-ratio: 1/1) { #head { left: 80px; right: 80px; top: 180px; } .node b { font-size: 30px; } .mlabel { font-size: 27px; } }
 </style>
 </head>
 <body>
@@ -59,23 +80,29 @@
     const area = VERT ? { x: 80, y: top, w: 920, h: 1480 - top } : { x: 150, y: top, w: 1620, h: 860 - top };
     const world = document.getElementById('world');
     const svg = document.getElementById('lines');
+    if (data.mode === 'sequence') return sequence({ data, at, gsap, kit, duration, area, world, svg });
 
     // Layout: columns spread across the width, rows centred in each column.
     const nodes = data.nodes;
+    const hasPackets = !!data.packets?.length;
     const cols = Math.max(...nodes.map((n) => n.col)) + 1;
     const colW = area.w / cols;
     const rowH = area.h / cols;
     const most = Math.max(...Array.from({ length: cols }, (_, c) => nodes.filter((n) => n.col === c).length));
     const nodeW = VERT ? Math.min(420, (area.w - 30 * (most - 1)) / most) : Math.min(380, colW - 90);
     const byCol = Array.from({ length: cols }, (_, c) => nodes.filter((n) => n.col === c).sort((a, b) => (a.row ?? 0) - (b.row ?? 0)));
-    const el = {};
+    const el = {}, wrap = {};
     for (const n of nodes) {
+      const w = document.createElement('div');
+      w.className = 'nw';
       const d = document.createElement('div');
       d.className = `node ${n.kind || ''}`;
       d.style.width = `${nodeW}px`;
-      d.innerHTML = `<b>${esc(n.label)}</b>${n.sub ? `<span>${esc(n.sub)}</span>` : ''}`;
-      world.appendChild(d);
+      d.innerHTML = `<b>${esc(n.label)}</b>${n.sub ? `<span>${esc(n.sub)}</span>` : ''}<div class="ring"></div>`;
+      w.appendChild(d);
+      world.appendChild(w);
       el[n.id] = d;
+      wrap[n.id] = w;
     }
     const box = {};
     if (VERT) byCol.forEach((list, c) => {
@@ -85,7 +112,7 @@
       for (const n of list) {
         const d = el[n.id];
         const y = area.y + c * rowH + (rowH - d.offsetHeight) / 2;
-        Object.assign(d.style, { left: `${x}px`, top: `${y}px` });
+        Object.assign(wrap[n.id].style, { left: `${x}px`, top: `${y}px` });
         box[n.id] = { x, y, w: nodeW, h: d.offsetHeight };
         x += nodeW + gap;
       }
@@ -97,7 +124,7 @@
       for (const n of list) {
         const d = el[n.id];
         const x = area.x + c * colW + (colW - nodeW) / 2;
-        Object.assign(d.style, { left: `${x}px`, top: `${y}px` });
+        Object.assign(wrap[n.id].style, { left: `${x}px`, top: `${y}px` });
         box[n.id] = { x, y, w: nodeW, h: d.offsetHeight };
         y += d.offsetHeight + gap;
       }
@@ -141,6 +168,7 @@
       kit.sfx(when[n.id], n.kind === 'core' ? 'reveal' : 'pop', n.kind === 'core' ? 0.3 : 0.2);
     });
 
+    const paths = {};
     // Edges: right side to left side between columns, bottom to top within one.
     for (const e of data.edges || []) {
       const a = box[e.from], b = box[e.to];
@@ -159,6 +187,7 @@
       path.setAttribute('d', d);
       path.setAttribute('class', 'edge');
       svg.appendChild(path);
+
       // Arrowhead: a short chevron at the end, drawn with the line.
       const end = path.getPointAtLength(path.getTotalLength()), pre = path.getPointAtLength(path.getTotalLength() - 12);
       const ang = Math.atan2(end.y - pre.y, end.x - pre.x);
@@ -169,6 +198,7 @@
       svg.appendChild(head);
       const t = e.cue ? at(e.cue, 0) - 0.1 : Math.max(when[e.from], when[e.to]) + 0.35;
       tl.from(path, { drawSVG: '0%', duration: 0.7, ease: 'power2.inOut' }, t);
+      paths[`${e.from}>${e.to}`] = { path, t };
       tl.from(head, { opacity: 0, duration: 0.2 }, t + 0.6);
       if (e.label) {
         const lab = document.createElement('div');
@@ -178,7 +208,7 @@
         world.appendChild(lab);
         tl.from(lab, { opacity: 0, scale: 0.9, duration: 0.4, ease: 'back.out(2)' }, t + 0.4);
       }
-      if (data.pulses !== false) {
+      if (data.pulses ?? !hasPackets) {
         const dot = document.createElementNS(NS, 'circle');
         dot.setAttribute('r', 6);
         dot.setAttribute('class', 'pulse');
@@ -189,8 +219,146 @@
         tl.to(dot, { motionPath: { path, align: path, alignOrigin: [0.5, 0.5] }, duration: lap, ease: 'power1.inOut', repeat: laps - 1, repeatDelay: 0.4 }, start);
       }
     }
+
+    // Packets: a dot or chip that runs one edge on its cue.
+    const lights = nodes.filter((n) => n.cue).map((n) => ({ id: n.id, t: when[n.id] + 0.15 }));
+    // A packet whose cue is missing from the narration follows the previous one rather than piling onto it.
+    let next = 0;
+    for (const p of data.packets || []) {
+      const fwd = paths[`${p.from}>${p.to}`], edge = fwd || paths[`${p.to}>${p.from}`];
+      if (!edge) throw new Error(`showhow:flow: packet ${p.from} → ${p.to} has no edge between those nodes`);
+      const path = edge.path, len = path.getTotalLength();
+      const chip = document.createElement('div');
+      chip.className = 'packet';
+      chip.innerHTML = p.label ? `<b>${esc(p.label)}</b>` : '<i></i>';
+      world.appendChild(chip);
+      // Never before its edge has drawn, and always done (with its fade) by the scene's end.
+      const want = Math.max(edge.t + 0.7, p.cue ? at(p.cue, next) : next);
+      const run = Math.min(1.3, Math.max(0.6, duration - want - 0.25));
+      const t = Math.max(0, Math.min(want, duration - run - 0.25));
+      next = t + run + 0.3;
+      const s = { u: 0 };
+      const place = () => {
+        const q = path.getPointAtLength(len * (fwd ? s.u : 1 - s.u));
+        chip.style.left = `${q.x}px`; chip.style.top = `${q.y}px`;
+      };
+      place();
+      tl.set(chip, { opacity: 0 }, 0);
+      tl.fromTo(chip, { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.2, immediateRender: false }, t);
+      tl.fromTo(s, { u: 0 }, { u: 1, duration: run, ease: 'power1.inOut', onUpdate: place, immediateRender: false }, t);
+      tl.to(chip, { opacity: 0, scale: 0.6, duration: 0.25 }, t + run);
+      kit.sfx(t, 'slide', 0.15);
+      lights.push({ id: p.to, t: t + run - 0.1 });
+    }
+
+    // Focus + context: the spoken node lights up, the rest dim, all return to full at the end.
+    if (lights.length && (data.focus ?? hasPackets)) {
+      lights.sort((a, b) => a.t - b.t);
+      // fromTo with each step's explicit start, so seeking to any frame in any order gives the same picture.
+      const was = Object.fromEntries(nodes.map((n) => [n.id, { o: 1, s: 1, r: 0 }]));
+      const light = (id, t) => nodes.forEach((n) => {
+        const on = id === null || n.id === id, f = was[n.id];
+        const to = { o: on ? 1 : 0.4, s: id !== null && on ? 1.05 : 1, r: id !== null && on ? 1 : 0 };
+        tl.fromTo(wrap[n.id], { opacity: f.o, scale: f.s }, { opacity: to.o, scale: to.s, duration: 0.45, ease: 'power2.out', immediateRender: false }, t);
+        tl.fromTo(el[n.id].querySelector('.ring'), { opacity: f.r }, { opacity: to.r, duration: 0.45, immediateRender: false }, t);
+        was[n.id] = to;
+      });
+      lights.forEach((l) => light(l.id, l.t));
+      // Always back to full before the end, even when the last light comes late.
+      light(null, Math.min(Math.max(lights[lights.length - 1].t + 0.6, duration - 1.1), duration - 0.5));
+    }
     return tl;
   };
+
+  // mode: sequence — actors with lifelines, messages drawn one at a time.
+  function sequence({ data, at, gsap, kit, duration, area, world, svg }) {
+    const actors = data.actors || [], msgs = data.messages || [];
+    const tl = gsap.timeline();
+    if (data.kicker) tl.from('#head .kicker', { y: 16, opacity: 0, duration: 0.6, ease: 'expo.out' }, 0.05);
+    if (data.title) tl.from('#head h1', { y: 28, opacity: 0, filter: 'blur(12px)', duration: 0.9, ease: 'expo.out' }, 0.15);
+    tl.fromTo(world, { scale: 1 }, { scale: 1.03, duration, ease: 'none' }, 0);
+    const colW = area.w / actors.length, boxW = Math.min(340, colW - 30);
+    const cx = {}, wrap = {}, ring = {};
+    let headH = 0;
+    actors.forEach((a, i) => {
+      const w = document.createElement('div');
+      w.className = 'nw';
+      w.innerHTML = `<div class="node" style="width:${boxW}px;text-align:center"><b>${esc(a.label)}</b>${a.sub ? `<span>${esc(a.sub)}</span>` : ''}<div class="ring"></div></div>`;
+      world.appendChild(w);
+      cx[a.id] = area.x + colW * (i + 0.5);
+      Object.assign(w.style, { left: `${cx[a.id] - boxW / 2}px`, top: `${area.y}px` });
+      headH = Math.max(headH, w.offsetHeight);
+      wrap[a.id] = w; ring[a.id] = w.querySelector('.ring');
+      tl.from(w.firstChild, { opacity: 0, y: 24, scale: 0.94, duration: 0.6, ease: 'back.out(1.6)' }, 0.4 + i * 0.12);
+      kit.sfx(0.4 + i * 0.12, 'pop', 0.15);
+    });
+    const y0 = area.y + headH + 20, y1 = area.y + area.h;
+    actors.forEach((a, i) => {
+      const l = document.createElementNS(NS, 'path');
+      l.setAttribute('d', `M${cx[a.id]},${y0} L${cx[a.id]},${y1}`);
+      l.setAttribute('class', 'life');
+      svg.appendChild(l);
+      tl.fromTo(l, { opacity: 0 }, { opacity: 1, duration: 0.8 }, 0.7 + i * 0.12);
+    });
+    const step = Math.min(innerHeight > innerWidth ? 220 : 170, (y1 - y0 - 40) / Math.max(1, msgs.length));
+    if (step < 60) throw new Error(`showhow:flow: ${msgs.length} messages do not fit a sequence diagram here (at most ${Math.floor((y1 - y0 - 40) / 60)}); split it into two scenes`);
+    const first = 1.6, gap = Math.max(0.9, Math.min(2.2, (duration - first - 1.5) / Math.max(1, msgs.length)));
+    // When each arrow starts: on its cue, at least 0.6s apart, and every one drawn by duration - 0.8
+    // (compressing the tail if the cues run late) so the final fade-back always plays.
+    const times = [];
+    msgs.forEach((m, i) => times.push(Math.max((times[i - 1] ?? 0) + 0.6, 1.2, m.cue ? at(m.cue, first + i * gap) - 0.1 : first + i * gap)));
+    const limit = duration - 1.4, minGap = Math.min(0.6, (limit - 1.2) / Math.max(1, msgs.length));
+    for (let i = times.length - 1; i >= 0; i--) times[i] = Math.max(0, Math.min(times[i], i === times.length - 1 ? limit : times[i + 1] - minGap));
+    let last = 0;
+    const was = Object.fromEntries(actors.map((a) => [a.id, { o: 1, s: 1, r: 0 }]));
+    // The active actor: fromTo from each step's explicit start, so out-of-order seeking is safe.
+    const light = (id, t) => actors.forEach((a) => {
+      const on = id === null || a.id === id, f = was[a.id];
+      const to = { o: on ? 1 : 0.55, s: id !== null && on ? 1.05 : 1, r: id !== null && on ? 1 : 0 };
+      tl.fromTo(wrap[a.id], { opacity: f.o, scale: f.s }, { opacity: to.o, scale: to.s, duration: 0.3, ease: 'power2.out', immediateRender: false }, t);
+      tl.fromTo(ring[a.id], { opacity: f.r }, { opacity: to.r, duration: 0.3, immediateRender: false }, t);
+      was[a.id] = to;
+    });
+    const drawn = [];
+    msgs.forEach((m, i) => {
+      if (cx[m.from] == null || cx[m.to] == null) throw new Error(`showhow:flow: message ${m.from} → ${m.to} names an actor that does not exist`);
+      const y = y0 + 40 + step * (i + 0.5), xa = cx[m.from], xb = cx[m.to];
+      const self = m.from === m.to, dir = Math.sign(xb - xa) || 1;
+      const x2 = self ? xa + 12 : xb - dir * 12;
+      const d = self ? `M${xa},${y - 22} L${xa + 90},${y - 22} L${xa + 90},${y + 22} L${x2},${y + 22}` : `M${xa},${y} L${x2},${y}`;
+      const path = document.createElementNS(NS, 'path');
+      path.setAttribute('d', d); path.setAttribute('class', 'msg');
+      svg.appendChild(path);
+      const ey = self ? y + 22 : y, ed = self ? -1 : dir;
+      const head = document.createElementNS(NS, 'path');
+      head.setAttribute('d', `M${x2 - ed * 16},${ey - 10} L${x2},${ey} L${x2 - ed * 16},${ey + 10}`);
+      head.setAttribute('class', 'msg');
+      svg.appendChild(head);
+      const t = times[i];
+      last = t;
+      drawn.forEach((g) => tl.to(g, { opacity: 0.45, duration: 0.4 }, t));
+      tl.from(path, { drawSVG: '0%', duration: 0.6, ease: 'power2.inOut' }, t);
+      tl.from(head, { opacity: 0, duration: 0.15 }, t + 0.55);
+      const group = [path, head];
+      if (m.label) {
+        const lab = document.createElement('div');
+        lab.className = 'mlabel';
+        lab.textContent = m.label;
+        Object.assign(lab.style, { left: `${self ? xa + 35 : (xa + xb) / 2}px`, top: `${self ? y - 22 : y}px` });
+        if (self) Object.assign(lab.style, { transform: 'translate(0, -100%)', left: `${xa + 104}px`, top: `${y + 16}px` });
+        world.appendChild(lab);
+        tl.from(lab, { opacity: 0, y: 8, duration: 0.35, ease: 'expo.out' }, t + 0.25);
+        group.push(lab);
+      }
+      drawn.push(...group);
+      kit.sfx(t, 'slide', 0.12);
+      // Sender while the arrow draws, receiver once it lands.
+      light(m.from, t);
+      if (!self) light(m.to, t + 0.55);
+    });
+    if (msgs.length) light(null, Math.min(Math.max(last + 2, duration - 1.1), duration - 0.5));
+    return tl;
+  }
 </script>
 </body>
 </html>

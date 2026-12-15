@@ -237,7 +237,7 @@ Between recorded steps, scenes carry what a screen can't: the idea, the connecti
 |---|---|---|
 | `kinetic` | A hook, a chapter's thesis, a closing line | `lines: [{ text, accent, cue }]`, `sweep`, `kicker` |
 | `ui` | A lifted piece of the real app, brought to life | `lift`, `items` (selector), `cues`, `draw` (SVG strokes), `marks: [{ text, cue, label }]`, `title` |
-| `flow` | How things connect: inputs, core, outputs | `nodes: [{ id, label, sub, col, row, kind, cue }]`, `edges: [{ from, to, label }]`, `groups` |
+| `flow` | How things connect: inputs, core, outputs; or who calls whom, in order | `nodes: [{ id, label, sub, col, row, kind, cue }]`, `edges: [{ from, to, label }]`, `groups`, `packets: [{ from, to, cue, label? }]` (a dot or chip runs an edge on its cue), `focus` (the spoken node lights, the rest dim; on with packets). `mode: sequence` with `actors: [{ id, label }]`, `messages: [{ from, to, label, cue }]` draws lifelines and one arrow at a time |
 | `iso` | What sits on what: an architecture, tiers, a stack; real UI as a layer | `layers: [{ label, sub, lift \| image, cue }]` (bottom first), `explode: { cue, gap }`, `grid` |
 | `stats` | 2-4 numbers that count up | `items: [{ value, suffix, format: duration, label, sub, cue }]`, `note` |
 | `chart` | One chart, large: bars that grow, a line that draws on, a donut that sweeps in; one bar, point or segment singled out | `kind: bar \| line \| donut`, `series: [{ label, value, cue }]` (line: `points: [{ x, y }]`, `second`), `unit`, `highlight: { label, cue }`, `note` |

@@ -57,6 +57,44 @@ steps:
           - { icon: padlock, label: Lock, sub: Who can change it, cue: lock }
           - { icon: plane, label: Ship, motion: toss, cue: ship }
           - { icon: trophy, label: Celebrate, motion: hop, cue: celebrate }
+  - id: flow
+    say: A request comes in from the app. The engine checks the rules, and writes the result to the database. Then a report goes out.
+    scene:
+      html: "showhow:flow"
+      data:
+        kicker: Data flow
+        title: How a request moves
+        nodes:
+          - { id: app, label: App, sub: Where it starts, col: 0, kind: input, cue: app }
+          - { id: engine, label: Engine, sub: Checks the rules, col: 1, kind: core, cue: engine }
+          - { id: db, label: Database, sub: Keeps the result, col: 2, row: 0, kind: output, cue: database }
+          - { id: report, label: Report, sub: Sent to the team, col: 2, row: 1, kind: output, cue: report }
+        edges:
+          - { from: app, to: engine, label: request }
+          - { from: engine, to: db }
+          - { from: engine, to: report }
+        packets:
+          - { from: app, to: engine, cue: engine, label: request }
+          - { from: engine, to: db, cue: writes }
+          - { from: engine, to: report, cue: report }
+  - id: sequence
+    say: The browser asks the server. The server reads from the database, which answers. Then the server replies to the browser.
+    scene:
+      html: "showhow:flow"
+      data:
+        mode: sequence
+        kicker: Sequence
+        title: One request, step by step
+        actors:
+          - { id: browser, label: Browser }
+          - { id: server, label: Server }
+          - { id: db, label: Database }
+        messages:
+          - { from: browser, to: server, label: GET /release, cue: asks }
+          - { from: server, to: db, label: select, cue: reads }
+          - { from: db, to: server, label: rows, cue: answers }
+          - { from: server, to: server, label: render, cue: Then }
+          - { from: server, to: browser, label: 200 OK, cue: replies }
   - id: device
     say: A base, a board, and a dial. Take it apart, and you see how it fits.
     scene: { html: scenes/device.html, data: { title: How it fits together, explode: apart } }
