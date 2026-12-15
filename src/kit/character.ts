@@ -19,7 +19,7 @@ export type Look = {
   mood?: Mood;
 };
 export type Mood = 'neutral' | 'happy' | 'curious' | 'surprised' | 'proud';
-export type Act = 'wave' | 'point' | 'nod' | 'think' | 'celebrate' | 'shrug';
+export type Act = 'wave' | 'point' | 'nod' | 'think' | 'celebrate' | 'shrug' | 'listen';
 export type Move = 'drop' | 'pop' | 'slide' | 'hop';
 type Word = { word: string; start: number; end: number };
 /** What the scene gives the rig: the narration's words and the kit's mouth and blink (else built-in ones). */
@@ -32,7 +32,7 @@ export type Env = {
 type Timeline = { to: (target: object, vars: object, position?: number) => unknown } | null | undefined;
 
 export const MOODS: Mood[] = ['neutral', 'happy', 'curious', 'surprised', 'proud'];
-export const ACTS: Act[] = ['wave', 'point', 'nod', 'think', 'celebrate', 'shrug'];
+export const ACTS: Act[] = ['wave', 'point', 'nod', 'think', 'celebrate', 'shrug', 'listen'];
 export const MOVES: Move[] = ['drop', 'pop', 'slide', 'hop'];
 
 import { clamp01, smooth as smoothstep } from './ease.ts';
@@ -165,7 +165,7 @@ function ik(s: V, h: V, a: number, b: number, outward: number): { e: V; h: V } {
 type Ev = { t0: number; dur: number };
 type GestureEv = Ev & { act: Act; target?: V; side?: 1 | -1 };
 type Pose = { x: number; y: number; rot: number; sx: number; sy: number; alpha: number };
-const GESTURE_DUR: Record<Act, number> = { wave: 1.7, point: 1.9, nod: 1.1, think: 2.2, celebrate: 1.5, shrug: 1.3 };
+const GESTURE_DUR: Record<Act, number> = { wave: 1.7, point: 1.9, nod: 1.1, think: 2.2, celebrate: 1.5, shrug: 1.3, listen: 3 };
 const MOVE_DUR: Record<Move, number> = { drop: 1.0, pop: 0.75, slide: 0.85, hop: 1.1 };
 
 export type Character = {
@@ -378,6 +378,11 @@ export function character(el: HTMLElement, lookIn: Look = {}, env: Env = {}): Ch
         reach(-1, [-shoulderX - 22, shoulderY - 62 - shake], w);
         r.dy += -26 * Math.abs(Math.sin(Math.min(u, 1.05) * Math.PI * 1.9)) * w;
         setFace({ happyEyes: 1, smile: 1, mouthO: 7, cheeks: 1 });
+      } else if (g.act === 'listen') {
+        // Someone else is talking: eyes and head turn in, toward the middle of the screen, with a slow nod now and then.
+        r.lean += -side * 2 * w;
+        r.nod += 3 * Math.max(0, Math.sin(u * TAU * 0.45)) * w;
+        setFace({ lookX: -side * 0.95, lookY: 0.1, tilt: -side * 5, smile: 0.55, browL: -2, browR: -2 });
       } else if (g.act === 'shrug') {
         reach(1, [shoulderX + 40, shoulderY - 4], w);
         reach(-1, [-shoulderX - 40, shoulderY - 4], w);
