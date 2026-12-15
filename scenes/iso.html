@@ -63,12 +63,12 @@
 <script>
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const VERT = innerHeight > innerWidth;
-  const clamp01 = (v) => Math.max(0, Math.min(1, v));
   const SLAB = 26;          // slab thickness, plane px
   const RISE = 0.75;        // seconds for one layer to rise and settle
   const COS60 = Math.cos(Math.PI / 3), SIN60 = Math.sin(Math.PI / 3);
 
   window.showhowTimeline = async ({ data, at, gsap, kit, duration, theme }) => {
+    const { clamp01 } = kit;
     const layers = data.layers || [];
     if (!layers.length) throw new Error('showhow:iso: data.layers is empty');
     const hasHead = data.title || data.kicker;
@@ -175,6 +175,8 @@
     const top = hasHead ? document.getElementById('head').getBoundingClientRect().bottom + 36 : VERT ? 200 : 110;
     const floor = VERT ? 1480 : 866;
     const tagW = Math.max(0, ...built.map((b) => b.tag.style.display === 'none' ? 0 : Math.min(b.tag.offsetWidth, VERT ? 330 : 520)));
+    // A tag's height never changes: measured once, not on every frame.
+    for (const b of built) b.tagH = b.tag.offsetHeight;
     const edge = VERT ? 990 : 1770;
     const left = VERT ? 70 : 150, right = edge - (tagW ? tagW + 70 : 0);
     const world = document.getElementById('world');
@@ -225,18 +227,23 @@
       state.drift = 2.2 * Math.sin(t * 0.42) - 1.2;
       plane.style.transform = `rotateX(60deg) rotateZ(${45 + state.drift}deg)`;
       world.style.transform = `translate(${state.x}px, ${state.y + Math.sin(t * 0.6) * 4}px) scale(${state.scale})`;
+      // All the writes that move the slabs, then one read of where their tops landed, then the tags:
+      // reading a rect between writes would lay the page out again for every layer.
       built.forEach((b, i) => {
         const p = rises[i];
         const e = p > 0 ? backOut(p) : 0;
         b.el.style.transform = `translateZ(${zOf(i, e)}px)`;
         // Opacity on the faces, never on the layer: it would flatten the 3D slab into one plane.
         for (const f of b.faces) f.style.opacity = String(clamp01(p * 3));
+      });
+      const rects = built.map((b) => b.top.getBoundingClientRect());
+      built.forEach((b, i) => {
         // The tag follows its slab: level with the top face's middle.
-        const r = b.top.getBoundingClientRect();
+        const r = rects[i];
         const cy = (r.top + r.bottom) / 2;
         const ta = clamp01((t - times[i] - 0.25) / 0.45);
         const te = expoOut(ta);
-        b.tag.style.transform = `translate(${tagX + (1 - te) * 30}px, ${cy - b.tag.offsetHeight / 2}px)`;
+        b.tag.style.transform = `translate(${tagX + (1 - te) * 30}px, ${cy - b.tagH / 2}px)`;
         b.tag.style.opacity = String(ta);
         const x0 = r.right - (r.right - r.left) * 0.18, x1 = tagX - 18;
         b.leader.setAttribute('d', `M${x0} ${cy}H${x0 + (x1 - x0) * te}`);
