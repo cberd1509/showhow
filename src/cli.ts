@@ -17,8 +17,10 @@ const USAGE = `showhow — narrated tutorial videos of any web app
                                              voice + record + render
   showhow add <reactbits:Name | hyperframes:name> [--to vendor]
                                              Install a library's component next to the spec, for a scene or backdrop
-  showhow key [--status | --remove]          Save your ElevenLabs key (asked with hidden input, in your own
-                                             terminal) to ~/.config/showhow/.env; --status says if one is set
+  showhow key [deepgram] [--status | --remove]
+                                             Save your ElevenLabs key, or your Deepgram key (asked with hidden
+                                             input, in your own terminal) to ~/.config/showhow/.env; --status
+                                             says if one is set
 
 Output goes to showhow-output/<tutorial name>/ next to the yaml.`;
 
@@ -49,7 +51,7 @@ async function main() {
     }
     case 'key': {
       const { key } = await import('./key.ts');
-      return key({ status: values.status, remove: values.remove });
+      return key({ status: values.status, remove: values.remove }, rest[0]);
     }
     case 'login': {
       const { login } = await import('./login.ts');

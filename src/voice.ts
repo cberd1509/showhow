@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { loadSpec, type Step, type Voice } from './spec.ts';
@@ -74,7 +74,9 @@ export async function voice(file: string): Promise<Line[]> {
     const line =
       provider === 'elevenlabs'
         ? await eleven(speaker, step.id, text, base, prev, next)
-        : say(speaker, step.id, text, base);
+        : provider === 'deepgram'
+          ? await deepgram(speaker, step.id, text, base)
+          : say(speaker, step.id, text, base);
     line.words = untag(unpronounce(line.words, pronounce));
     writeFileSync(meta, JSON.stringify(line, null, 2));
     mkdirSync(VOICE_CACHE, { recursive: true });
@@ -162,18 +164,54 @@ function say({ voice = 'Samantha' }: Speaker, step: string, text: string, base: 
   execFileSync('say', ['-v', voice, '-o', aiff, text]);
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', aiff, '-ar', '44100', out]);
   const duration = probeDuration(out);
+  return { step, file: out, duration, words: spread(text, 0, duration) };
+}
+
+/**
+ * Deepgram Aura, for a line in the voice a product really uses on its calls (`voice` is the model,
+ * e.g. aura-2-celeste-es). The key comes from DEEPGRAM_API_KEY. No timings come back: the words are
+ * spread by length over the speech, between the silence at each end.
+ */
+async function deepgram({ voice }: Speaker, step: string, text: string, base: string): Promise<Line> {
+  const key = process.env.DEEPGRAM_API_KEY;
+  if (!key) throw new Error('no Deepgram key: set DEEPGRAM_API_KEY for a `provider: deepgram` voice');
+  if (!voice) throw new Error(`voice for step ${step}: a Deepgram model name, e.g. aura-2-celeste-es`);
+  const res = await fetch(`https://api.deepgram.com/v1/speak?model=${encodeURIComponent(voice)}&encoding=linear16&sample_rate=44100&container=wav`, {
+    method: 'POST',
+    headers: { Authorization: `Token ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  });
+  if (!res.ok) throw new Error(`Deepgram ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const out = `${base}.wav`;
+  writeFileSync(out, Buffer.from(await res.arrayBuffer()));
+  const duration = probeDuration(out);
+  const [from, to] = speechBounds(out, duration);
+  return { step, file: out, duration, words: spread(text, from, to) };
+}
+
+/** Where speech starts and ends, from ffmpeg's silence detection; the whole file if it finds none. */
+function speechBounds(file: string, duration: number): [number, number] {
+  const log = spawnSync('ffmpeg', ['-i', file, '-af', 'silencedetect=noise=-40dB:d=0.15', '-f', 'null', '-'], { encoding: 'utf8' }).stderr ?? '';
+  const starts = [...log.matchAll(/silence_start: ([\d.]+)/g)].map((m) => Number(m[1]));
+  const ends = [...log.matchAll(/silence_end: ([\d.]+)/g)].map((m) => Number(m[1]));
+  const from = starts[0] !== undefined && starts[0] < 0.05 && ends[0] !== undefined ? ends[0] : 0;
+  const last = starts.at(-1);
+  const to = last !== undefined && last > from && duration - last < 1.5 && !(ends.length >= starts.length && ends.at(-1)! > last) ? last : duration;
+  return [from, to];
+}
+
+/** Words spread over [from, to] by their length: for voices that return no timings. */
+function spread(text: string, from: number, to: number): Word[] {
   const tokens = text.split(/\s+/).filter(Boolean);
   const chars = tokens.reduce((n, w) => n + w.length + 1, 0);
-  let t = 0;
-  const words = tokens.map((word) => {
-    const d = ((word.length + 1) / chars) * duration;
+  let t = from;
+  return tokens.map((word) => {
+    const d = ((word.length + 1) / chars) * (to - from);
     const w = { word, start: t, end: t + d };
     t += d;
     return w;
   });
-  return { step, file: out, duration, words };
 }
-
 
 /** Folds spoken runs ("api dot example dot com") back into the written word, keeping its timing. */
 function unpronounce(words: Word[], pronounce: [string, string][]): Word[] {

@@ -62,7 +62,8 @@ export type Backdrop =
   | { hyperframes: string; vars?: Record<string, unknown> };
 
 export interface Voice {
-  provider?: 'elevenlabs' | 'say';
+  /** `deepgram`: Deepgram Aura (`voice` is the model, key in DEEPGRAM_API_KEY), to match a product that speaks with it. */
+  provider?: 'elevenlabs' | 'deepgram' | 'say';
   voice?: string;
   model?: string;
   language?: string;

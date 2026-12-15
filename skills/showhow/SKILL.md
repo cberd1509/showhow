@@ -166,7 +166,7 @@ steps:
 
 **Several speakers.** A step's own `voice:` replaces what it sets in the spec's `voice` (`voice: { voice: <id> }`; language and model are kept), so a narrator, a customer and an assistant can talk to each other: one step per turn. YAML anchors keep the cast readable (`voice: &ana { voice: … }`, then `voice: *ana`). Give each speaker a clearly different voice, and show who is talking on screen: captions don't name the speaker.
 
-**Matching a live agent.** Same voice id is not enough: set `model` and `settings` to what the product uses (e.g. `eleven_flash_v2_5`, `stability: 0.9`), or the accent can change.
+**Matching a live agent.** Same voice id is not enough: set `model` and `settings` to what the product uses (e.g. `eleven_flash_v2_5`, `stability: 0.9`), or the accent can change. If the product speaks with **Deepgram** Aura, use `voice: { provider: deepgram, voice: <model, e.g. aura-2-celeste-es> }` on that step: `showhow key deepgram --status` says whether a key is set; if not, give the person `node <root>/bin/showhow.js key deepgram` to run in their own terminal (same rules as the ElevenLabs key), or they set `DEEPGRAM_API_KEY`. Deepgram returns no word timings: caption words are spread over the speech, so keep those lines short.
 
 **Pace.** `voice.speed: 1.15` plays the cached audio faster with the same pitch, at no cost; `pause: 0.3` shortens the silence after each line (default 0.6). Use both for ads and dialogues.
 

@@ -85,6 +85,8 @@ node <showhow folder>/bin/showhow.js key      # asks for the key (hidden), check
 
 It's saved to `~/.config/showhow/.env` (readable only by you), which survives plugin updates. An `ELEVENLABS_API_KEY` environment variable also works and takes precedence. Narration uses Eleven v3 and ElevenLabs' featured voices by default; ElevenLabs bills per character, and narration is cached so re-runs and vertical cuts cost nothing.
 
+**Deepgram voices** (optional). A line can also be spoken by a [Deepgram Aura](https://developers.deepgram.com/docs/tts-models) voice, for example to sound exactly like a voice agent that speaks with one: `voice: { provider: deepgram, voice: aura-2-celeste-es }` on the spec or on a step. Save its key the same way, `node <showhow folder>/bin/showhow.js key deepgram`, or set `DEEPGRAM_API_KEY`. Deepgram returns no word timings, so caption words are spread over the line's speech by length.
+
 **Codex**: the repo ships `.codex-plugin/plugin.json`; install it as a plugin from this repo. **Other agents** (Cursor, Gemini, Aider…): see [docs/other-agents.md](docs/other-agents.md).
 
 **As a CLI**, without an agent:
