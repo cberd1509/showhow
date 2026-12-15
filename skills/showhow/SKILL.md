@@ -247,6 +247,7 @@ Between recorded steps, scenes carry what a screen can't: the idea, the connecti
 | `character` | The mascot speaks the step: alone, beside a lifted panel it points at, or beside a wordmark | `mood`, `enter`, `exit`, `beside: { lift }`, `do: [{ act, cue, at }]`, `word`, `line`, `lineCue` |
 | `media` | A screen or clip the person supplied | `src`, `blur`, `focus: { x, y, w, h, label, cue }` |
 | `terminal` | A command run in a terminal: typed, answered, output streaming | `window`, `lines: [{ cmd \| ask+answer \| out+tone \| progress+seconds \| blank, cue }]`, `cps` |
+| `particles` | A wordmark or logo that assembles from a cloud of dots on its cue (an opening, a reveal, a sign-off) | `text` \| `svg` (path `d`, `viewBox`) \| `image`, `cue`, `morphTo`, `morphCue`, `line`, `lineCue`, `color` |
 
 `cue` is a word from that step's narration: the element lands when it's spoken. Use cues: they make a scene feel directed instead of slid in.
 
@@ -324,6 +325,7 @@ The kit (`kit.…`):
 - `lipsync(tl, ({ mouth, talking, blink }) => …)`: drive your own character's mouth from the narration
 - `character(el, look?)`: the rig (section above); `characterMoods`, `characterActs`, `characterMoves` list its options
 - `sticker(el, 'trophy', { motion: 'hop', at })`: an animated sticker icon; `stickerIcons`, `stickerMotions`
+- `particles(el, { from, to, motion, at, duration, box })`: a word, SVG path or picture as dots that `assemble` from a seeded cloud, `morph` into `to` or `scatter`, shimmering while held; `from`/`to` are `'text'`, `{ text, font }`, `{ svgPath, viewBox }` or `{ image }`; create after `kit.ready()`, `await p.ready`, size `box` to `p.aspect()`
 - `iso.draw(parts, { width, height, explode })` → `{ svg, anchors }`: a small isometric object from `slab` and `cylinder` parts, shaded and depth-sorted; it fits the object as posed, so the view pulls back as it explodes (`fit: 'exploded'` holds the frame)
 - `burst(age, rise, fall)`, `settle(age, seconds, from, to)`, `smooth(a, b, x)`; eases `'EASY' 'POP' 'SNAP' 'OUT'`
 
