@@ -39,3 +39,6 @@ steps:
           - { icon: padlock, label: Lock, sub: Who can change it, cue: lock }
           - { icon: plane, label: Ship, motion: toss, cue: ship }
           - { icon: trophy, label: Celebrate, motion: hop, cue: celebrate }
+  - id: device
+    say: A base, a board, and a dial. Take it apart, and you see how it fits.
+    scene: { html: scenes/device.html, data: { title: How it fits together, explode: apart } }

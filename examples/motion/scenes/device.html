@@ -1,0 +1,45 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- A small object drawn with kit.iso: a base, a board and a dial; it comes apart on `data.explode`. -->
+<style>
+  html, body { margin: 0; width: 100vw; height: 100vh; overflow: hidden; background: transparent; color: var(--text); font-family: var(--font); }
+  h1 { position: absolute; left: 150px; top: 96px; margin: 0; font-size: 64px; letter-spacing: -.035em; font-family: var(--heading, var(--font)); }
+  svg { position: absolute; overflow: visible; }
+  .tag { position: absolute; font-size: 32px; font-weight: 700; white-space: nowrap; }
+  @media (max-aspect-ratio: 1/1) { h1 { left: 80px; top: 180px; font-size: 56px; } }
+</style>
+</head>
+<body>
+<h1></h1>
+<svg id="art"></svg>
+<script>
+  window.showhowTimeline = ({ data, at, gsap, kit, duration, theme }) => {
+    document.querySelector('h1').textContent = data.title;
+    const V = innerHeight > innerWidth;
+    const box = V ? { x: 90, y: 360, w: 900, h: 1060 } : { x: 360, y: 230, w: 1200, h: 640 };
+    const svg = document.getElementById('art');
+    Object.assign(svg.style, { left: box.x + 'px', top: box.y + 'px', width: box.w + 'px', height: box.h + 'px' });
+    const parts = [
+      { kind: 'slab', plan: { x: 0, y: 0, w: 200, d: 140, r: 14 }, z: 0, h: 18, color: theme.palette?.[0] || theme.accent, label: 'Base' },
+      { kind: 'slab', plan: { x: 14, y: 14, w: 172, d: 112, r: 8 }, z: 18, h: 6, lift: 60, ticks: true, label: 'Board' },
+      { kind: 'cylinder', cx: 140, cy: 70, r: 32, z: 24, h: 22, lift: 130, ticks: true, color: '#f2f2ef', label: 'Dial' },
+    ];
+    const tags = parts.map((p) => { const d = document.createElement('div'); d.className = 'tag'; d.textContent = p.label; document.body.appendChild(d); return d; });
+    const st = { explode: 0, rise: 0 };
+    const paint = () => {
+      const { svg: s, anchors } = kit.iso.draw(parts, { width: box.w, height: box.h, explode: st.explode, pad: 60 });
+      svg.innerHTML = s;
+      anchors.forEach(([x, y], i) => { tags[i].style.left = box.x + x + 170 + 'px'; tags[i].style.top = box.y + y - 20 + 'px'; tags[i].style.opacity = String(st.explode); });
+    };
+    const tl = gsap.timeline({ onUpdate: paint });
+    tl.from(svg, { y: 60, opacity: 0, duration: 0.8, ease: 'expo.out' }, 0.2);
+    tl.to(st, { explode: 1, duration: 1, ease: 'power3.inOut' }, at(data.explode, 2));
+    tl.to(svg, { scale: 1.04, duration: duration, ease: 'none', transformOrigin: '50% 50%' }, 0);
+    paint();
+    return tl;
+  };
+</script>
+</body>
+</html>

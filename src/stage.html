@@ -1033,6 +1033,9 @@
     };
     Object.defineProperty(k, 'stickerIcons', { get: () => lib().ICON_NAMES });
     Object.defineProperty(k, 'stickerMotions', { get: () => lib().MOTION_NAMES });
+    // iso: a small isometric drawing kit (projection, slabs, cylinders, ticks, depth sort, SVG).
+    // kit.iso.draw(parts, { width, height, explode }) → { svg, anchors }, in the theme's accent by default.
+    Object.defineProperty(k, 'iso', { get: () => ({ ...lib().iso, draw: (parts, o) => lib().iso.draw(parts, { color: theme.accent, ...o }) }) });
     // Shared helpers, all safe to put on a seeked timeline.
     k.count = (el, from, to, opts = {}) => {
       const o = { v: from };
