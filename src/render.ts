@@ -144,15 +144,15 @@ async function mixAudio(spec: Spec, tl: Timeline, silent: string, video: string,
   const voice: string[] = [];
   const sfx: string[] = [];
   let i = 1;
-  const add = (file: string, t: number, volume: number, into: string[]) => {
+  const add = (file: string, t: number, volume: number, into: string[], after = '') => {
     inputs.push('-i', file);
     const ms = Math.max(0, Math.round(t * 1000));
-    parts.push(`[${i}:a]aresample=44100,aformat=channel_layouts=stereo,volume=${volume},adelay=${ms}|${ms}[a${i}]`);
+    parts.push(`[${i}:a]aresample=44100,aformat=channel_layouts=stereo,volume=${volume}${after},adelay=${ms}|${ms}[a${i}]`);
     into.push(`[a${i}]`);
     i++;
   };
   for (const s of tl.sounds) {
-    if (s.kind === 'voice') add(s.file!, s.t, 1, voice);
+    if (s.kind === 'voice') add(s.file!, s.t, levelGain(s.file!), voice, ',alimiter=limit=0.89:level=false');
     else if (s.kind === 'click') add(path.join(ASSETS, 'click.ogg'), s.t, 0.35, sfx);
     else if (s.kind === 'sfx') add(s.file!, s.t, s.volume ?? 0.3, sfx);
     else add(path.join(ASSETS, `keypress-00${1 + Math.floor(Math.random() * 4)}.wav`), s.t, 0.12, sfx);
@@ -350,4 +350,22 @@ function writeGuide(spec: ReturnType<typeof loadSpec>['spec'], tl: Timeline, sho
     md.push('', '</details>', '');
   }
   writeFileSync(path.join(out, 'guide.md'), md.join('\n'));
+}
+
+/**
+ * The gain that brings one voice line to the narration's level. Voices from different providers and
+ * models (Eleven v3, Flash, Deepgram) come out several dB apart, so a dialogue would jump in volume
+ * between speakers; the final loudnorm only sets the level of the whole mix. Matched on mean volume,
+ * at most +15 dB so a near-silent file is not blown up; a limiter after it catches the peaks.
+ */
+const LINE_LEVEL = -15;
+const gains = new Map<string, number>();
+function levelGain(file: string): number {
+  if (gains.has(file)) return gains.get(file)!;
+  const log = spawnSync('ffmpeg', ['-hide_banner', '-i', file, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr ?? '';
+  const mean = Number(log.match(/mean_volume: (-?[\d.]+) dB/)?.[1]);
+  const db = Number.isFinite(mean) ? Math.min(15, LINE_LEVEL - mean) : 0;
+  const gain = Number((10 ** (db / 20)).toFixed(3));
+  gains.set(file, gain);
+  return gain;
 }
