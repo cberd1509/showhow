@@ -861,7 +861,11 @@
     win.showhow.words = sc.words || [];
     // Callbacks on: count-ups and type-ons draw in onUpdate. Seeking is still deterministic.
     win.__showhowClock?.set(sc.age);
-    if (win.__tl) win.__tl.seek(sc.age, false);
+    if (win.__tl) {
+      win.__tl.seek(sc.age, false);
+      // A timeline scene may also hold media that must be seeked and decoded each frame (a video).
+      if (typeof win.showhowFrame === 'function') await win.showhowFrame(sc.age);
+    }
     else if (typeof win.showhowScene === 'function') await win.showhowScene({ ...ctx(win, sc), t: sc.age });
     await win.document.fonts.ready;
   }

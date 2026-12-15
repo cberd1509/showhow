@@ -274,6 +274,9 @@ Licenses travel with the code: React Bits is MIT + Commons Clause (use in the pe
     // kit.retint(el, [fromHue, toHue]): saturated colours in that range take the accent
     return tl;
   };
+  // A <video> in a timeline scene (a lip-synced avatar, a product clip): seek it on every frame so it
+  // stays in sync with the render. The stage awaits this after seeking the timeline.
+  window.showhowFrame = async (t) => { video.currentTime = t; await new Promise((ok) => video.addEventListener('seeked', ok, { once: true })); };
 </script>
 ```
 
