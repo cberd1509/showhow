@@ -18,7 +18,7 @@
   window.showhowTimeline = ({ data, at, gsap, kit, duration, theme }) => {
     document.querySelector('h1').textContent = data.title;
     const V = innerHeight > innerWidth;
-    const box = V ? { x: 70, y: 330, w: 940, h: 1140 } : { x: 240, y: 180, w: 1440, h: 700 };
+    const box = V ? { x: 70, y: 330, w: 940, h: 1140 } : { x: 240, y: 130, w: 1440, h: 800 };
     const svg = document.getElementById('art');
     Object.assign(svg.style, { left: box.x + 'px', top: box.y + 'px', width: box.w + 'px', height: box.h + 'px' });
     const parts = [

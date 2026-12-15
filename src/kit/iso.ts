@@ -182,8 +182,11 @@ const SHADE_MIX = [46, 58, 70, 82]; // % of the colour (the rest black) per ligh
 
 function bounds(part: Part, lift: number): Point3[] {
   const z0 = part.z + lift, z1 = z0 + part.h;
-  if (part.kind === 'slab') { const { x, y, w, d } = part.plan; return [[x, y, z0], [x + w, y + d, z1], [x + w, y, z0], [x, y + d, z1]]; }
-  return [[part.cx - part.r, part.cy - part.r, z0], [part.cx + part.r, part.cy + part.r, z1], [part.cx + part.r, part.cy - part.r, z0], [part.cx - part.r, part.cy + part.r, z1]];
+  const [x0, y0, x1, y1] = part.kind === 'slab'
+    ? [part.plan.x, part.plan.y, part.plan.x + part.plan.w, part.plan.y + part.plan.d]
+    : [part.cx - part.r, part.cy - part.r, part.cx + part.r, part.cy + part.r];
+  // All eight corners of the box: any of them can be the top, bottom, left or right extreme on screen.
+  return [x0, x1].flatMap((x) => [y0, y1].flatMap((y) => [z0, z1].map((z): Point3 => [x, y, z])));
 }
 
 /**
