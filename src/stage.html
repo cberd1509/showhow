@@ -188,6 +188,7 @@
     }
     $('title').textContent = opts.title || '';
     window.GSAP_DIR = opts.gsapDir;
+    window.KIT_JS = opts.kitJs;
     window.LIFT_DIR = opts.liftDir;
     // The app's own look (from probe): colours and fonts for scenes that want it.
     window.APP_THEME = opts.appTheme || {};
@@ -863,10 +864,12 @@
     win.__showhowClock?.set(sc.age);
     if (win.__tl) {
       win.__tl.seek(sc.age, false);
+      // Things the kit draws as a function of time (stickers): drawn at this frame.
+      for (const f of win.showhow.frames) f(sc.age);
       // A timeline scene may also hold media that must be seeked and decoded each frame (a video).
       if (typeof win.showhowFrame === 'function') await win.showhowFrame(sc.age);
     }
-    else if (typeof win.showhowScene === 'function') await win.showhowScene({ ...ctx(win, sc), t: sc.age });
+    else if (typeof win.showhowScene === 'function') { await win.showhowScene({ ...ctx(win, sc), t: sc.age }); for (const f of win.showhow.frames) f(sc.age); }
     await win.document.fonts.ready;
   }
 
@@ -896,7 +899,8 @@
   async function injectGsap(win) {
     if (win.gsap) return;
     // motion.dev too: its springs, inertia and sequences, made seekable by kit.motion.
-    const srcs = [...GSAP.map((name) => `${window.GSAP_DIR}/${name}.min.js`), `${window.GSAP_DIR}/../../motion/dist/motion.js`];
+    // And the kit's own browser code (src/kit, bundled): stickers, iso drawing, motion helpers.
+    const srcs = [...GSAP.map((name) => `${window.GSAP_DIR}/${name}.min.js`), `${window.GSAP_DIR}/../../motion/dist/motion.js`, ...(window.KIT_JS ? [window.KIT_JS] : [])];
     await Promise.all(srcs.map((src) => new Promise((ok, fail) => {
       const el = win.document.createElement('script');
       el.src = src;
@@ -929,7 +933,7 @@
     }
     // at('consultar'): when the narration first says it, so a beat lands on the word.
     const norm = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-    const k = { spring, clamp01, theme, words: sc.words || [], sounds: [] };
+    const k = { spring, clamp01, theme, words: sc.words || [], sounds: [], frames: [] };
     k.at = (phrase, fallback = 0) => {
       const target = phrase.split(/\s+/).map(norm);
       const ws = k.words;
@@ -1017,6 +1021,18 @@
       tl.to({}, { duration: Math.max(0.01, controls.duration), ease: 'none', onUpdate() { controls.time = this.time(); } }, at);
       return controls;
     };
+    // sticker(el, icon, { motion, at }): an animated sticker icon (fun-isometric) in a canvas (or a new
+    // canvas filling el), in the theme's colours, popping in at scene time `at`. Drawn on every frame
+    // as a function of time. Icons: kit.stickerIcons; motions: kit.stickerMotions (else its own).
+    const lib = () => { if (!win.ShowhowKit) throw new Error('the scene kit is not loaded'); return win.ShowhowKit; };
+    k.sticker = (el, icon, opts = {}) => {
+      const s = lib().sticker(el, icon, { accent: theme.accent, accent2: theme.palette?.[0], ...opts });
+      k.frames.push(s.draw);
+      s.draw(0);
+      return s;
+    };
+    Object.defineProperty(k, 'stickerIcons', { get: () => lib().ICON_NAMES });
+    Object.defineProperty(k, 'stickerMotions', { get: () => lib().MOTION_NAMES });
     // Shared helpers, all safe to put on a seeked timeline.
     k.count = (el, from, to, opts = {}) => {
       const o = { v: from };

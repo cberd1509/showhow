@@ -7,6 +7,7 @@ import { loadSpec, type Spec } from './spec.ts';
 import { outputDir, outputName } from './paths.ts';
 import { GEOMETRY } from './format.ts';
 import { CLOCK_SCRIPT } from './clock.ts';
+import { kitScript } from './kitbundle.ts';
 import { plainSay, readLines } from './voice.ts';
 import { Timeline, captionsOf } from './timeline.ts';
 import type { Capture } from './record.ts';
@@ -37,6 +38,7 @@ export async function render(file: string, opts: { compress?: boolean } = {}) {
   await page.evaluate((o) => (window as any).setup(o), {
     ...cap.viewport, theme: spec.theme ?? {}, title: spec.badge ?? (spec.style === 'trailer' ? '' : spec.title), appTheme: app, fontsCss, geometry: geo,
     gsapDir: `file://${path.resolve(import.meta.dirname, '..', 'node_modules', 'gsap', 'dist')}`,
+    kitJs: kitScript(),
     liftDir: `file://${path.join(out, 'capture', 'lifts')}`,
   });
 

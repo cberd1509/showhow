@@ -1,0 +1,78 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!--
+  showhow:icons — a row (or grid) of animated sticker icons, each with a label, landing as it is named:
+  "what you get", three or four features, the parts of a plan.
+
+  data:
+    kicker, title, highlight:   optional heading
+    items:   [{ icon, label, sub?, motion?, cue? }]   2–6 items
+             icon:   a built-in sticker (kit.stickerIcons): pen folder heart coins bell calendar padlock
+                     gift plane search chat phone toggle streak notes play mailbox headphones trophy
+                     camera pin cloud bulb battery
+             motion: hop | toss | bounce | jolt | press | wiggle | twist | wobble | nudge
+                     (the whole sticker moves; left out, the icon plays its own animation)
+    columns: per row (default: all in one row, up to 4; 2 in vertical)
+  Each sticker pops in on its cue (scale and a quarter turn, overshooting), its label rises under it.
+  Colours come from the theme's accent (and the first palette colour).
+-->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100vw; height: 100vh; overflow: hidden; background: transparent; color: var(--text, #fff); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+  #root { position: absolute; inset: 0; padding: 96px 150px 0; display: flex; flex-direction: column; }
+  .kicker { align-self: flex-start; display: inline-flex; align-items: center; gap: 12px; padding: 9px 18px; border-radius: 999px; font-size: 22px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase;
+    background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+  h1 { font-family: var(--heading, var(--font)); margin-top: 22px; font-size: 64px; line-height: 1.05; letter-spacing: -.035em; font-weight: 750; }
+  h1 .hl { background: linear-gradient(100deg, var(--text, #fff) 10%, color-mix(in srgb, var(--accent) 55%, var(--text, #fff)) 60%, var(--accent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .body { flex: 1; display: flex; align-items: center; justify-content: center; padding-bottom: 200px; }
+  .grid { display: grid; gap: 40px 56px; justify-content: center; }
+  .item { display: flex; flex-direction: column; align-items: center; text-align: center; width: 340px; }
+  .art { width: 320px; height: 320px; margin-bottom: -24px; }
+  .label { margin-top: 10px; font-size: 34px; font-weight: 720; letter-spacing: -.015em; line-height: 1.15; }
+  .sub { margin-top: 8px; font-size: 23px; line-height: 1.3; color: var(--muted); }
+  @media (max-aspect-ratio: 1/1) {
+    #root { padding: 180px 70px 0; } .body { padding-bottom: 430px; }
+    .grid { gap: 30px 30px; } .item { width: 440px; } .art { width: 340px; height: 340px; }
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const VERT = innerHeight > innerWidth;
+  window.showhowTimeline = async ({ data, at, gsap, kit, duration }) => {
+    const items = data.items || [];
+    const hl = new Set((data.highlight || '').toLowerCase().split(/\s+/).filter(Boolean));
+    const cols = data.columns || (VERT ? Math.min(2, items.length) : Math.min(4, items.length));
+    const root = document.getElementById('root');
+    root.innerHTML = `${data.kicker ? `<div class="kicker">${esc(data.kicker)}</div>` : ''}
+      ${data.title ? `<h1>${data.title.split(/(\s+)/).map((w) => hl.has(w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')) ? `<span class="hl">${esc(w)}</span>` : esc(w)).join('')}</h1>` : ''}
+      <div class="body"><div class="grid" style="grid-template-columns: repeat(${cols}, auto)">${items.map((it) => `<div class="item">
+        <div class="art"></div><div class="label">${esc(it.label || '')}</div>${it.sub ? `<div class="sub">${esc(it.sub)}</div>` : ''}</div>`).join('')}</div></div>`;
+    // More than one row in landscape: smaller art so two rows fit above the captions.
+    if (!VERT && items.length > cols) for (const a of root.querySelectorAll('.art')) a.style.width = a.style.height = "230px";
+    await kit.ready();
+
+    const tl = gsap.timeline({ defaults: { ease: 'expo.out' } });
+    tl.from('.kicker', { y: 16, opacity: 0, duration: 0.6 }, 0.05);
+    tl.from('h1', { y: 28, opacity: 0, filter: 'blur(12px)', duration: 0.9 }, 0.15);
+    const els = [...root.querySelectorAll('.item')];
+    let last = 0;
+    items.forEach((it, i) => {
+      const fallback = 0.7 + i * 0.5;
+      const t = Math.max(it.cue ? Math.max(0.4, at(it.cue, fallback) - 0.12) : fallback, last + 0.15);
+      last = t;
+      kit.sticker(els[i].querySelector('.art'), it.icon, { motion: it.motion, at: t });
+      tl.from(els[i].querySelectorAll('.label, .sub'), { y: 22, opacity: 0, duration: 0.6, stagger: 0.08 }, t + 0.25);
+      kit.sfx(t, 'pop', 0.22);
+    });
+    // A slow push keeps the hold alive (the stickers keep moving too).
+    tl.fromTo('.grid', { scale: 1 }, { scale: 1.04, duration: Math.max(1, duration), ease: 'none' }, 0);
+    return tl;
+  };
+</script>
+</body>
+</html>

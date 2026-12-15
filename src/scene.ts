@@ -6,6 +6,7 @@ import { loadSpec } from './spec.ts';
 import { outputDir } from './paths.ts';
 import { GEOMETRY } from './format.ts';
 import { CLOCK_SCRIPT } from './clock.ts';
+import { kitScript } from './kitbundle.ts';
 import { resolveBackdrop, scenePage } from './timeline.ts';
 import { readLines } from './voice.ts';
 
@@ -47,6 +48,7 @@ export async function previewScene(file: string, id: string) {
       ...spec.viewport, theme: spec.theme ?? {}, title: spec.title, appTheme: app, geometry: geo,
       fontsCss: spec.theme?.fonts ? readFileSync(path.resolve(dir, spec.theme.fonts), 'utf8') : '',
       gsapDir: `file://${path.resolve(import.meta.dirname, '..', 'node_modules', 'gsap', 'dist')}`,
+      kitJs: kitScript(),
       liftDir: `file://${lifts}`,
     });
     const backdrop = resolveBackdrop(spec, step, dir);
