@@ -44,6 +44,8 @@ export interface DrawState {
 
 export type CardState = Omit<NonNullable<Step['card']>, 'image'> & {
   alpha: number;
+  /** The step's narration, word by word (seconds from the step's start). */
+  words?: { word: string; start: number; end: number }[];
   start: number;
   age: number;
   number?: number;
@@ -391,7 +393,9 @@ export class Timeline {
     const { image: _, ...rest } = c;
     const shot = c.style === 'chapter' || c.image === false ? {} : this.shot(c.image || this.nearestRecorded(placed));
     const number = c.style === 'chapter' ? this.steps.filter((p) => p.step.card?.style === 'chapter').indexOf(placed) + 1 : undefined;
-    return { ...rest, start: c.start ?? 1, alpha, age, number, ...shot, backdrop: this.backdrop(placed.step) };
+    // The narration's word timings, so the title's words can land as they're spoken.
+    const words = this.lines.get(placed.step.id)?.words ?? [];
+    return { ...rest, start: c.start ?? 1, alpha, age, number, ...shot, words, backdrop: this.backdrop(placed.step) };
   }
 
   /** The step's backdrop for the stage: a built-in name, or a shader file's source. */
