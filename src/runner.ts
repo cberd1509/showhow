@@ -142,7 +142,7 @@ export class Runner {
     for (; i < actions.length; i++) await this.act(actions[i], step, start, line);
 
     if (this.opts.paced) {
-      const spoken = line ? line.duration + STEP_TAIL : 1.2;
+      const spoken = line ? line.duration + (this.spec.pause ?? STEP_TAIL) : 1.2;
       const minimum = step.card || step.scene ? Math.max(spoken, CARD_SECONDS) : spoken;
       const end = start + minimum;
       while (this.now() < end) {

@@ -1,20 +1,17 @@
-import { chromium } from 'playwright';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { withChannel } from './browser.ts';
 import { loadSpec, type Spec } from './spec.ts';
 import { outputDir, outputName } from './paths.ts';
 import { GEOMETRY } from './format.ts';
-import { CLOCK_SCRIPT } from './clock.ts';
+import { checkScene, openStage, stageIssues, type StageIssues } from './stage.ts';
 import { plainSay, readLines } from './voice.ts';
-import { Timeline, captionsOf } from './timeline.ts';
+import { Timeline, captionsOf, hasCornerCharacter } from './timeline.ts';
 import type { Capture } from './record.ts';
 
 const FPS = 30;
 const ASSETS = path.resolve(import.meta.dirname, '..', 'assets');
-const STAGE = path.resolve(import.meta.dirname, 'stage.html');
 // Shared across tutorials: the same prompt and length is the same track.
 const MUSIC_CACHE = path.resolve(import.meta.dirname, '..', '.cache', 'music');
 
@@ -27,17 +24,9 @@ export async function render(file: string, opts: { compress?: boolean } = {}) {
   const total = Math.ceil(tl.duration * FPS);
   console.log(`render: ${tl.duration.toFixed(1)}s, ${total} frames`);
 
-  const browser = await withChannel((channel) => chromium.launch({ channel, headless: true, args: ['--allow-file-access-from-files'] }));
   const geo = GEOMETRY[spec.format ?? 'landscape'];
-  const page = await browser.newPage({ viewport: { width: geo.width, height: geo.height }, deviceScaleFactor: 1 });
-  // Scenes and backdrops run on a virtual clock the render advances frame by frame.
-  await page.addInitScript(CLOCK_SCRIPT);
-  await page.goto(`file://${STAGE}`);
-  const app = Object.fromEntries(Object.entries(spec.theme?.app ?? {}).map(([k, v]) => [`app${k[0].toUpperCase()}${k.slice(1)}`, v]));
-  const fontsCss = spec.theme?.fonts ? readFileSync(path.resolve(dir, spec.theme.fonts), 'utf8') : '';
-  await page.evaluate((o) => (window as any).setup(o), {
-    ...cap.viewport, theme: spec.theme ?? {}, title: spec.badge ?? (spec.style === 'trailer' ? '' : spec.title), appTheme: app, fontsCss, geometry: geo,
-    gsapDir: `file://${path.resolve(import.meta.dirname, '..', 'node_modules', 'gsap', 'dist')}`,
+  const { browser, page } = await openStage(spec, dir, geo, {
+    ...cap.viewport, title: spec.badge ?? (spec.style === 'trailer' ? '' : spec.title),
     liftDir: `file://${path.join(out, 'capture', 'lifts')}`,
   });
 
@@ -50,26 +39,41 @@ export async function render(file: string, opts: { compress?: boolean } = {}) {
 
   // Before spending minutes on frames: every card, chip and the poster,
   // settled, must lay out cleanly.
+  const cams = new Timeline(spec, cap, lines, dir);
+  let camFrame = 1, camState = cams.state(0);
+  const cameraAt = (t: number) => {
+    for (const n = Math.round(t * FPS); camFrame <= n; camFrame++) camState = cams.state(camFrame / FPS);
+    return camState;
+  };
   const rest = { camera: { scale: 1, cx: cap.viewport.width / 2, cy: cap.viewport.height / 2 }, t: 4 };
   const layouts: [string, object][] = [
     ...tl.steps.filter((p) => p.step.card).map((p): [string, object] => [`card "${p.step.id}"`, { ...rest, card: still.cardState(p, 12, 1) }]),
     ...tl.steps.filter((p) => p.n).map((p): [string, object] => [`step "${p.step.id}"`, { ...rest, chip: { n: p.n, title: p.step.title, alpha: 1 } }]),
-    ...tl.steps.filter((p) => p.step.scene).map((p): [string, object] => [`scene "${p.step.id}"`, { ...rest, scene: still.sceneState(p, Math.max(0, p.end - p.start - 0.2), 1) }]),
+    // The corner character with its step's ring, settled, under the camera the video really has then
+    // (the camera is a spring: a timeline of its own is stepped frame by frame, as the render does).
+    ...tl.steps.filter(hasCornerCharacter).map((p): [string, object] => {
+      const st = cameraAt(Math.max(p.start, p.end - 0.4));
+      return [`character on "${p.step.id}"`, { ...rest, camera: st.camera, ring: st.ring, character: st.character }];
+    }),
     ['poster', { ...rest, card: poster }],
   ];
   const problems: string[] = [];
-  for (const [what, state] of layouts) {
-    await page.evaluate((s) => (window as any).draw(s), state);
-    const checks = await page.evaluate(() => { const w = window as any; return { layout: w.layoutIssues() as string[], palette: w.paletteIssues() as string[], legibility: w.legibilityIssues() as string[] }; });
-    for (const issue of checks.layout) problems.push(`${what}: ${issue}`);
-    for (const w of checks.palette) console.warn(`render: palette: ${what}: ${w}`);
-    for (const w of checks.legibility) console.warn(`render: legibility: ${what}: ${w}`);
+  const report = (what: string, { errors, warnings }: StageIssues) => {
+    for (const issue of errors) problems.push(`${what}: ${issue}`);
+    for (const [kind, list] of Object.entries(warnings)) for (const w of list) console.warn(`render: ${kind}: ${what}: ${w}`);
+  };
+  for (const [what, state] of layouts) report(what, await stageIssues(page, state));
+  // Scenes, settled just before they end; and where one freezes: a warning, not a failure (an end card may hold on purpose).
+  const scenes = tl.steps.filter((p) => p.step.scene);
+  for (const p of scenes) {
+    const len = p.end - p.start;
+    report(`scene "${p.step.id}"`, await checkScene(page, (t) => ({ ...rest, scene: still.sceneState(p, t, 1) }), len, spec.style, { safe: geo.safe, settled: Math.max(0, len - 0.2) }));
   }
   if (problems.length) {
     await browser.close();
     throw new Error(`layout check failed — shorten the text or change the card:\n  ${problems.join('\n  ')}`);
   }
-  console.log(`render: layout check passed (${layouts.length} cards, chips and poster)`);
+  console.log(`render: layout check passed (${layouts.length + scenes.length} cards, chips and poster)`);
 
   // Sounds a scene schedules land at its time in the video.
   for (const p of tl.steps.filter((x) => x.step.scene)) {
@@ -145,15 +149,16 @@ async function mixAudio(spec: Spec, tl: Timeline, silent: string, video: string,
   const voice: string[] = [];
   const sfx: string[] = [];
   let i = 1;
-  const add = (file: string, t: number, volume: number, into: string[]) => {
+  const add = (file: string, t: number, volume: number, into: string[], after = '') => {
     inputs.push('-i', file);
     const ms = Math.max(0, Math.round(t * 1000));
-    parts.push(`[${i}:a]aresample=44100,aformat=channel_layouts=stereo,volume=${volume},adelay=${ms}|${ms}[a${i}]`);
+    parts.push(`[${i}:a]aresample=44100,aformat=channel_layouts=stereo,volume=${volume}${after},adelay=${ms}|${ms}[a${i}]`);
     into.push(`[a${i}]`);
     i++;
   };
+  const gains = await levelGains(tl.sounds.flatMap((s) => (s.kind === 'voice' ? [s.file!] : [])));
   for (const s of tl.sounds) {
-    if (s.kind === 'voice') add(s.file!, s.t, 1, voice);
+    if (s.kind === 'voice') add(s.file!, s.t, gains.get(s.file!)!, voice, ',alimiter=limit=0.89:level=false');
     else if (s.kind === 'click') add(path.join(ASSETS, 'click.ogg'), s.t, 0.35, sfx);
     else if (s.kind === 'sfx') add(s.file!, s.t, s.volume ?? 0.3, sfx);
     else add(path.join(ASSETS, `keypress-00${1 + Math.floor(Math.random() * 4)}.wav`), s.t, 0.12, sfx);
@@ -353,4 +358,31 @@ function writeGuide(spec: ReturnType<typeof loadSpec>['spec'], tl: Timeline, sho
     md.push('', '</details>', '');
   }
   writeFileSync(path.join(out, 'guide.md'), md.join('\n'));
+}
+
+/**
+ * The gain that brings one voice line to the narration's level. Voices from different providers and
+ * models (Eleven v3, Flash, Deepgram) come out several dB apart, so a dialogue would jump in volume
+ * between speakers; the final loudnorm only sets the level of the whole mix. Matched on mean volume,
+ * at most +15 dB so a near-silent file is not blown up; a limiter after it catches the peaks.
+ */
+const LINE_LEVEL = -15;
+async function levelGains(files: string[]): Promise<Map<string, number>> {
+  const unique = [...new Set(files)];
+  const gains = await Promise.all(unique.map(levelGain));
+  return new Map(unique.map((f, i) => [f, gains[i]]));
+}
+function levelGain(file: string): Promise<number> {
+  return new Promise((resolve) => {
+    let log = '';
+    const ff = spawn('ffmpeg', ['-hide_banner', '-i', file, '-af', 'volumedetect', '-f', 'null', '-']);
+    ff.stderr.on('data', (d) => (log += d));
+    const done = () => {
+      const mean = Number(log.match(/mean_volume: (-?[\d.]+) dB/)?.[1]);
+      const db = Number.isFinite(mean) ? Math.min(15, LINE_LEVEL - mean) : 0;
+      resolve(Number((10 ** (db / 20)).toFixed(3)));
+    };
+    ff.on('close', done);
+    ff.on('error', done);
+  });
 }

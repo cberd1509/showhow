@@ -40,6 +40,7 @@
   }
   #chip b { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: 17px; }
   #caption { z-index: 6; }
+  #charframe { z-index: 5; position: absolute; inset: 0; width: 1920px; height: 1080px; border: 0; opacity: 0; background: transparent; pointer-events: none; }
   #scene { z-index: 4; position: absolute; inset: 0; width: 1920px; height: 1080px; border: 0; opacity: 0; background: transparent; pointer-events: none; }
   #title { position: absolute; right: 114px; top: 38px; font-size: 22px; font-weight: 500; color: color-mix(in srgb, var(--text) 55%, transparent); letter-spacing: -.005em; }
   #caption { z-index: 5;
@@ -114,6 +115,7 @@
     <div class="text"><div class="num"></div><div class="kicker"></div><h1></h1><p></p><ol></ol></div>
   </div>
   <iframe id="scene" scrolling="no"></iframe>
+  <iframe id="charframe" scrolling="no"></iframe>
 </div>
 <script src="../node_modules/motion/dist/motion.js"></script>
 <script>
@@ -146,6 +148,14 @@
     const h = max === r ? 60 * (((g - b) / d) % 6) : max === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
     return { h: (h + 360) % 360, s, l, a: x[3] };
   }
+  // WCAG relative luminance of [r, g, b, …] (0–255), and the contrast ratio of two luminances.
+  function luminance([r, g, b]) {
+    const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  }
+  const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  // Words compared loosely: lower case, letters and digits only.
+  const norm = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
   // How visible an element is: its opacity times every ancestor's (a crossfade's old layer is faint).
   function opacityOf(el, win) {
     let o = 1;
@@ -164,7 +174,7 @@
       G = opts.geometry;
       VERTICAL = G.height > G.width;
       document.documentElement.classList.toggle('vertical', VERTICAL);
-      for (const el of [document.documentElement, document.body, $('scene')]) { el.style.width = G.width + 'px'; el.style.height = G.height + 'px'; }
+      for (const el of [document.documentElement, document.body, $('scene'), $('charframe')]) { el.style.width = G.width + 'px'; el.style.height = G.height + 'px'; }
       Object.assign($('window').style, { left: G.window.x + 'px', top: G.window.y + 'px', width: G.window.w + 'px', height: G.window.h + 'px' });
       WIN_W = G.window.w; WIN_H = G.window.h;
       if (VERTICAL) { $('chip').style.left = G.window.x + 'px'; $('title').style.right = G.window.x + 'px'; $('aurora').width = 540; $('aurora').height = 960; }
@@ -183,14 +193,16 @@
     // Text on the accent: the theme's, else white when it reads (3:1, for short bold labels), else near-black.
     if (opts.theme.onAccent) r.setProperty('--on-accent', opts.theme.onAccent);
     else {
-      const lum = (c) => { const [R, G, B] = toRgba(c).slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * R + 0.7152 * G + 0.0722 * B; };
-      r.setProperty('--on-accent', 1.05 / (lum(resolveColor('var(--accent)')) + 0.05) >= 3 ? '#fff' : '#0b0d12');
+      r.setProperty('--on-accent', contrast(1, luminance(toRgba(resolveColor('var(--accent)')))) >= 3 ? '#fff' : '#0b0d12');
     }
     $('title').textContent = opts.title || '';
     window.GSAP_DIR = opts.gsapDir;
+    window.KIT_JS = opts.kitJs;
     window.LIFT_DIR = opts.liftDir;
     // The app's own look (from probe): colours and fonts for scenes that want it.
     window.APP_THEME = opts.appTheme || {};
+    // The video's mascot (theme.character): kit.character draws it unless a scene passes its own look.
+    window.CHARACTER = opts.theme.character || null;
     if (opts.fontsCss) {
       const st = document.createElement('style');
       st.textContent = opts.fontsCss;
@@ -283,7 +295,6 @@
   // Text too faint to read, in a card or a scene: against its nearest solid background, else the
   // video's background. Usually light-on-light from colours written for a dark theme.
   window.legibilityIssues = () => {
-    const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
     const over = (top, under) => top.slice(0, 3).map((v, i) => v * top[3] + under[i] * (1 - top[3]));
     const page = toRgba(resolveColor('var(--bg)'));
     const found = new Map();
@@ -305,8 +316,7 @@
           if (ac.backgroundImage !== 'none') { unknown = true; break; }
         }
         if (unknown) continue;
-        const L1 = lum(over(fg, back)), L2 = lum(back);
-        const ratio = (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05);
+        const ratio = contrast(luminance(over(fg, back)), luminance(back));
         const text = el.textContent.trim().slice(0, 30);
         if (ratio < 3 && !found.has(text)) found.set(text, { where, ratio });
       }
@@ -360,7 +370,9 @@
         return true;
       };
       const boxes = blocks.map((el) => ({ el, g: glyphs(el) })).filter((b) => b.g.right > b.g.left && shown(b.el, b.g));
-      if (!boxes.length) issues.push(`scene shows nothing: no visible text in ${frame.dataset.src.split('/').pop()}`);
+      // No text is fine when the scene draws something sizeable (a character, an illustration).
+      const drawn = () => [...doc.querySelectorAll('svg, canvas, img, video')].some((el) => { const r = el.getBoundingClientRect(); return r.width * r.height > 40000 && opacityOf(el, frame.contentWindow) > 0.05; });
+      if (!boxes.length && !drawn()) issues.push(`scene shows nothing: no visible text in ${frame.dataset.src.split('/').pop()}`);
       for (const { el, g } of boxes) {
         if (g.left < S.left || g.top < S.top || g.right > S.right || g.bottom > S.bottom) issues.push(`scene text leaves the safe area: ${say(el)}`);
         // A lift's own truncation (an ellipsis in the app) is the app's design, not a layout fault.
@@ -388,9 +400,47 @@
         if (over) issues.push(`scene text collides: ${say(a.el)} and ${say(b.el)}`);
       }
     }
+    // The corner character: inside the safe area, above the captions, and off the highlight ring.
+    const cf = $('charframe');
+    const who = cf.contentDocument?.getElementById('char');
+    if (Number(cf.style.opacity) > 0 && who) {
+      const g = who.getBoundingClientRect();
+      if (g.left < S.left || g.top < S.top || g.right > S.right || g.bottom > S.bottom) issues.push('the corner character leaves the safe area');
+      if (g.bottom > CAPTION_TOP) issues.push('the corner character sits where captions go');
+      const rg = $('ring');
+      if (Number(rg.style.opacity) > 0.05 && hit(g, rg.getBoundingClientRect())) issues.push('the corner character covers the highlight ring: put it in the other corner (character.corner)');
+    }
     const chip = $('chip');
     if (Number(chip.style.opacity) > 0 && $('title').textContent && hit(chip.getBoundingClientRect(), glyphs($('title')))) issues.push(`step title runs into the video title: ${say(chip)}`);
     return issues;
+  };
+
+  // How much of the safe area a settled scene fills: the box around everything it draws (text,
+  // SVG, canvas, images, painted boxes), leaving out its heading (h1, h2, .kicker, #head) and
+  // anything frame-sized (a full-bleed background). A warning below 35%: the content reads as small.
+  window.fillIssues = () => {
+    const frame = $('scene');
+    if (!(Number(frame.style.opacity) > 0) || !frame.contentDocument) return [];
+    const doc = frame.contentDocument, win = frame.contentWindow, S = G.safe;
+    const safeArea = (S.right - S.left) * (S.bottom - S.top);
+    let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+    const transparent = (c) => !c || c === 'transparent' || /rgba\(.*,\s*0\)$/.test(c);
+    for (const el of doc.body.querySelectorAll('*')) {
+      if (el.closest('h1, h2, .kicker, #head, header')) continue;
+      const cs = win.getComputedStyle(el);
+      if (cs.visibility === 'hidden' || cs.display === 'none' || opacityOf(el, win) < 0.05) continue;
+      const tag = el.tagName.toLowerCase();
+      const text = [...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim());
+      // An SVG counts by its drawn shapes, not its (often frame-sized) viewport.
+      const drawn = text || ['canvas', 'img', 'video', 'path', 'circle', 'ellipse', 'rect', 'polygon', 'line', 'text'].includes(tag) || !transparent(cs.backgroundColor) || cs.backgroundImage !== 'none';
+      if (!drawn) continue;
+      const g = el.getBoundingClientRect();
+      if (g.width < 2 || g.height < 2 || g.width * g.height > 0.8 * G.width * G.height) continue;
+      l = Math.min(l, Math.max(g.left, 0)); t = Math.min(t, Math.max(g.top, 0)); r = Math.max(r, Math.min(g.right, G.width)); b = Math.max(b, Math.min(g.bottom, G.height));
+    }
+    if (r <= l || b <= t) return [];
+    const fill = ((r - l) * (b - t)) / safeArea;
+    return fill < 0.35 ? [`scene content fills ${(fill * 100).toFixed(0)}% of the safe area (${Math.round(r - l)}×${Math.round(b - t)} px): scale it up toward 50–60%`] : [];
   };
 
   let builtTitle = null;
@@ -405,9 +455,29 @@
       if (!w.trim()) return void h1.append(' ');
       const span = document.createElement('span');
       span.textContent = w;
-      if (hl.has(w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''))) span.className = 'hl';
+      if (hl.has(norm(w))) span.className = 'hl';
       h1.appendChild(span);
     });
+  }
+
+  // When each title word lands (seconds of card age): as the narration says it, when it does (matched
+  // in order); words it doesn't say stagger in after the previous one. Without a match, the stagger.
+  const titleKeys = new Map();
+  function titleDelays(title, spoken) {
+    const key = title.join(' ') + '|' + spoken.map((w) => w.word + w.start).join(' ');
+    if (titleKeys.has(key)) return titleKeys.get(key);
+    const stagger = title.map((_, i) => 0.12 + i * 0.075);
+    let from = 0, matched = 0;
+    const out = [];
+    title.forEach((w, i) => {
+      const j = spoken.findIndex((s, k) => k >= from && norm(s.word) === norm(w));
+      const prev = i ? out[i - 1] + 0.075 : 0.12;
+      if (j >= 0 && norm(w)) { matched++; from = j + 1; out.push(Math.max(prev, spoken[j].start - 0.08)); }
+      else out.push(Math.max(prev, stagger[i]));
+    });
+    const res = matched ? out : stagger;
+    titleKeys.set(key, res);
+    return res;
   }
 
   function drawCard(c, t) {
@@ -449,13 +519,16 @@
     buildTitle(h1, c.title, c.highlight);
     fitTitle(h1, column, c.style === 'chapter');
     const words = [...h1.children].filter((x) => x.textContent.trim());
+    const delays = titleDelays(words.map((el) => el.textContent), c.words || []);
     words.forEach((el, i) => {
-      const p = spring(age, 0.12 + i * 0.075, 110, 16);
+      const p = spring(age, delays[i], 110, 16);
       el.style.opacity = clamp01(p * 1.4);
       el.style.filter = `blur(${(1 - clamp01(p)) * 16}px)`;
       el.style.transform = `translateY(${(1 - p) * 34}px)`;
     });
-    const after = 0.12 + words.length * 0.075;
+    // Never frozen: the title floats a few pixels while the card holds.
+    h1.style.transform = `translateY(${Math.sin(age * 0.8) * 3}px)`;
+    const after = Math.max(0.12 + words.length * 0.075, (delays.at(-1) ?? 0) + 0.075);
 
     const sub = card.querySelector('p');
     sub.textContent = c.subtitle || '';
@@ -829,8 +902,7 @@
   // ---- Scenes ------------------------------------------------------------
   // An HTML page the agent wrote for something the app has no screen for.
   // It gets a kit (springs from motion.dev, the theme) and draws itself from t.
-  async function drawScene(sc) {
-    const frame = $('scene');
+  async function drawScene(sc, frame = $('scene')) {
     frame.style.opacity = sc ? String(sc.alpha) : '0';
     if (!sc) return;
     // One build per step: two steps can share a template with different data.
@@ -842,8 +914,8 @@
       await new Promise((ok) => { frame.onload = ok; frame.src = `${sc.src}${sc.src.includes('?') ? '&' : '?'}step=${encodeURIComponent(key)}`; });
       const win = frame.contentWindow;
       await rendered(win);
-      win.showhow = kit(win, sc);
       await injectGsap(win);
+      win.showhow = kit(win, sc);
       // Build once, at t = 0: a GSAP timeline (seeked every frame after) or a draw function.
       if (typeof win.showhowTimeline === 'function') {
         win.__tl = await whileBuilding(win, win.showhowTimeline(ctx(win, sc)));
@@ -854,15 +926,23 @@
       }
       // Otherwise the page animates on its own (a React component, three.js, a canvas loop):
       // the virtual clock drives it.
+      // A timeline scene may also hold media that must be seeked and decoded each frame (a video):
+      // window.showhowFrame(t), run after the kit's own per-frame drawing.
+      if (win.__tl) win.showhow.frames.push((t) => typeof win.showhowFrame === 'function' && win.showhowFrame(t));
       await win.document.fonts.ready;
       await Promise.all([...win.document.images].map((im) => im.decode().catch(() => {})));
     }
     const win = frame.contentWindow;
     win.showhow.words = sc.words || [];
+    // Per-frame values a page reads while it draws (the corner character's ring).
+    if (sc.live) Object.assign(win.showhow, sc.live);
     // Callbacks on: count-ups and type-ons draw in onUpdate. Seeking is still deterministic.
     win.__showhowClock?.set(sc.age);
+    const seeked = !!win.__tl || typeof win.showhowScene === 'function';
     if (win.__tl) win.__tl.seek(sc.age, false);
-    else if (typeof win.showhowScene === 'function') await win.showhowScene({ ...ctx(win, sc), t: sc.age });
+    else if (seeked) await win.showhowScene({ ...ctx(win, sc), t: sc.age });
+    // Things drawn as a function of time (stickers, characters, a timeline's showhowFrame): at this frame.
+    if (seeked) for (const f of win.showhow.frames) await f(sc.age);
     await win.document.fonts.ready;
   }
 
@@ -892,7 +972,8 @@
   async function injectGsap(win) {
     if (win.gsap) return;
     // motion.dev too: its springs, inertia and sequences, made seekable by kit.motion.
-    const srcs = [...GSAP.map((name) => `${window.GSAP_DIR}/${name}.min.js`), `${window.GSAP_DIR}/../../motion/dist/motion.js`];
+    // And the kit's own browser code (src/kit, bundled): stickers, iso drawing, motion helpers.
+    const srcs = [...GSAP.map((name) => `${window.GSAP_DIR}/${name}.min.js`), `${window.GSAP_DIR}/../../motion/dist/motion.js`, ...(window.KIT_JS ? [window.KIT_JS] : [])];
     await Promise.all(srcs.map((src) => new Promise((ok, fail) => {
       const el = win.document.createElement('script');
       el.src = src;
@@ -903,6 +984,8 @@
     })));
     win.gsap.registerPlugin(win.CustomEase, win.DrawSVGPlugin, win.MotionPathPlugin, win.MorphSVGPlugin, win.SplitText);
     win.gsap.ticker.lagSmoothing(0);
+    // Named eases from the kit: ease: 'EASY' | 'POP' | 'SNAP' | 'OUT' on any tween.
+    if (win.ShowhowKit) for (const [name, [a, b, c, d]] of Object.entries(win.ShowhowKit.EASES)) win.CustomEase.create(name, `M0,0 C${a},${b} ${c},${d} 1,1`);
     // Timelines are thenables; awaiting one (an async showhowTimeline) would wait for it to finish playing.
     delete win.gsap.core.Animation.prototype.then;
     win.gsap.globalTimeline.pause();
@@ -924,8 +1007,10 @@
       win.document.head.appendChild(st);
     }
     // at('consultar'): when the narration first says it, so a beat lands on the word.
-    const norm = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-    const k = { spring, clamp01, theme, words: sc.words || [], sounds: [] };
+    const k = { spring, clamp01, theme, words: sc.words || [], sounds: [], frames: [] };
+    // The kit's browser code (src/kit), loaded into the scene by injectGsap.
+    const K = win.ShowhowKit;
+    const lib = () => { if (!K) throw new Error('the scene kit is not loaded'); return K; };
     k.at = (phrase, fallback = 0) => {
       const target = phrase.split(/\s+/).map(norm);
       const ws = k.words;
@@ -979,24 +1064,11 @@
     };
     // mouth(t): how open a speaking mouth is (0–1) at scene time t, from the narration's word timings:
     // shut between words, opening and closing about once per syllable within one. Deterministic.
-    k.mouth = (t) => {
-      const w = k.words.find((x) => t >= x.start && t < x.end);
-      if (!w) return 0;
-      const syl = Math.max(1, (w.word.match(/[aeiouyáéíóúü]+/gi) || []).length);
-      const p = (t - w.start) / Math.max(0.05, w.end - w.start);
-      return 0.25 + 0.75 * Math.abs(Math.sin(Math.PI * syl * p));
-    };
+    k.mouth = (t) => lib().mouthAt(k.words, t);
     // talking(t): is the narration mid-sentence (a word now, or a pause shorter than 0.35 s)?
     k.talking = (t) => k.words.some((x) => t >= x.start - 0.05 && t < x.end + 0.35);
     // blink(t): eyes shut for ~0.12 s every 2.8–4.4 s, the same on every render.
-    k.blink = (t, seed = 1) => {
-      let at = 1.2 + (seed % 7) * 0.31;
-      for (let i = 0; at <= t; i++) {
-        if (t < at + 0.12) return true;
-        at += 2.8 + 1.6 * Math.abs(Math.sin(i * 12.9898 + seed));
-      }
-      return false;
-    };
+    k.blink = (t, seed) => lib().blinkAt(t, seed);
     // lipsync(tl, set): calls set({ mouth, talking, blink }) on every frame of the timeline, so a
     // character speaks the narration's words. set picks a mouth shape, scales a path, swaps an image.
     k.lipsync = (tl, set, { from = 0, to } = {}) => {
@@ -1013,6 +1085,37 @@
       tl.to({}, { duration: Math.max(0.01, controls.duration), ease: 'none', onUpdate() { controls.time = this.time(); } }, at);
       return controls;
     };
+    // sticker(el, icon, { motion, at }): an animated sticker icon (fun-isometric) in a canvas (or a new
+    // canvas filling el), in the theme's colours, popping in at scene time `at`. Drawn on every frame
+    // as a function of time. Icons: kit.stickerIcons; motions: kit.stickerMotions (else its own).
+    k.sticker = (el, icon, opts = {}) => {
+      const s = lib().sticker(el, icon, { accent: theme.accent, accent2: theme.palette?.[0], ...opts });
+      k.frames.push(s.draw);
+      s.draw(0);
+      return s;
+    };
+    if (K) Object.assign(k, { stickerIcons: K.ICON_NAMES, stickerMotions: K.MOTION_NAMES });
+    // Motion helpers, pure functions of time: burst(age, rise, fall) a flash that decays; settle(age,
+    // seconds, from, to) a critically damped approach; smooth(a, b, x) a smoothstep.
+    for (const name of ['burst', 'settle', 'smooth']) k[name] = (...a) => lib()[name](...a);
+    // iso: a small isometric drawing kit (projection, slabs, cylinders, ticks, depth sort, SVG).
+    // kit.iso.draw(parts, { width, height, explode }) → { svg, anchors }, in the theme's accent by default.
+    if (K) k.iso = { ...K.iso, draw: (parts, o) => K.iso.draw(parts, { color: theme.accent, ...o }) };
+    // character(el, look?): the video's mascot (theme.character, else a plain one in the theme's colours),
+    // posed as a function of scene time: c.enter(tl, 'drop', t), c.say(tl), c.do(tl, 'wave', t),
+    // c.point(tl, rect, t), c.mood(tl, 'happy', t), c.exit(tl, 'hop', t). Drawn on every frame.
+    k.character = (el, look = window.CHARACTER || {}) => {
+      const lumOf = (c) => { const x = toRgba(resolveColor(c, win.document)); return x ? luminance(x) : 0.5; };
+      const body = look.colors?.body || theme.accent;
+      // Ink: whichever of the text and background colours reads better on the body.
+      const ratio = (a, b) => contrast(lumOf(a), lumOf(b));
+      const ink = look.colors?.ink || (ratio(theme.text, body) >= ratio(theme.bg, body) ? theme.text : theme.bg);
+      const accent = look.colors?.accent || theme.palette?.[0] || `color-mix(in srgb, ${body} 55%, #fff)`;
+      const c = lib().character(el, { ...look, colors: { body, ink, accent } }, { words: () => k.words, mouth: k.mouth, blink: k.blink, sfx: k.sfx });
+      k.frames.push(c.draw);
+      return c;
+    };
+    if (K) Object.assign(k, { characterMoods: K.MOODS, characterActs: K.ACTS, characterMoves: K.MOVES });
     // Shared helpers, all safe to put on a seeked timeline.
     k.count = (el, from, to, opts = {}) => {
       const o = { v: from };
@@ -1092,6 +1195,11 @@
     // A scene sits on the card's aurora: draw that bare, then the scene over it.
     drawCard(s.card || (s.scene && { style: 'scene', title: '', alpha: s.scene.alpha, age: s.scene.age, backdrop: s.scene.backdrop }), s.t ?? 0);
     await drawScene(s.scene);
+    // The corner character over recorded footage, pointing at the ring where the camera shows it.
+    const ringBox = s.character && s.ring && s.ring.alpha > 0.05 ? ring.getBoundingClientRect() : null;
+    await drawScene(s.character && { key: 'character:' + s.character.key, src: new URL('character-overlay.html', location.href).href, base: location.href, age: s.character.age, duration: 3600, alpha: s.character.alpha,
+      data: { corner: s.character.corner, moods: s.character.moods, points: s.character.points }, words: s.character.words,
+      live: { ring: ringBox && { x: ringBox.left + ringBox.width / 2, y: ringBox.top + ringBox.height / 2, box: ringBox } } }, $('charframe'));
   };
 </script>
 </body>

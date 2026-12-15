@@ -38,12 +38,16 @@ export interface DrawState {
   caption?: string;
   card?: CardState;
   scene?: { src: string; age: number; duration: number; alpha: number; data?: unknown; words: { word: string; start: number; end: number }[]; base: string; key?: string; backdrop?: StageBackdrop };
+  /** The corner character on recorded steps: one per run of steps that ask for it. */
+  character?: { key: string; age: number; alpha: number; corner: 'br' | 'bl'; moods: { t: number; mood: string }[]; words: { word: string; start: number; end: number }[]; points: number[] };
   /** Output time, for anything that just flows (the aurora). */
   t?: number;
 }
 
 export type CardState = Omit<NonNullable<Step['card']>, 'image'> & {
   alpha: number;
+  /** The step's narration, word by word (seconds from the step's start). */
+  words?: { word: string; start: number; end: number }[];
   start: number;
   age: number;
   number?: number;
@@ -98,6 +102,8 @@ export interface Placed {
   n?: number;
 }
 
+type CharacterRun = Omit<NonNullable<DrawState['character']>, 'age' | 'alpha'> & { first: Placed; last: Placed };
+
 export class Timeline {
   readonly duration: number;
   readonly steps: Placed[] = [];
@@ -120,6 +126,7 @@ export class Timeline {
   /** The page area the window shows at scale 1 (the window covers the page; a portrait one crops it). */
   private vis: { w: number; h: number };
   private lines: Map<string, Line>;
+  private runs = new Map<Placed, CharacterRun>();
 
   constructor(spec: Spec, cap: Capture, lines: Map<string, Line>, specDir = '.') {
     this.spec = spec;
@@ -375,9 +382,41 @@ export class Timeline {
         s.card = this.cardState(placed, t - placed.start, Math.max(0, Math.min(1, alpha)));
       }
     }
+    if (hasCornerCharacter(placed)) s.character = this.characterState(placed, t);
     s.caption = this.captions.find((g) => t >= g.t0 && t < g.t1)?.text;
     s.t = t;
     return s;
+  }
+
+  /** The corner character: its run of steps (consecutive recorded steps with `character`), timed from the run's start. */
+  characterState(placed: Placed, t: number): NonNullable<DrawState['character']> {
+    const { first, last, ...run } = this.characterRun(placed);
+    return { ...run, age: t - first.start, alpha: fadeInOut(t, first.start, last.end, 0.3) };
+  }
+
+  /** What does not change across a character run's frames, built once per run. */
+  private characterRun(placed: Placed): CharacterRun {
+    const cached = this.runs.get(placed);
+    if (cached) return cached;
+    const i = this.steps.indexOf(placed);
+    const corner = placed.step.character!.corner ?? 'br';
+    // A run is one overlay, built once: a step that moves the character to the other corner starts a new one.
+    const has = (p?: Placed) => hasCornerCharacter(p) && (p.step.character!.corner ?? 'br') === corner;
+    let a = i, b = i;
+    while (has(this.steps[a - 1])) a--;
+    while (has(this.steps[b + 1])) b++;
+    const run = this.steps.slice(a, b + 1), first = run[0], last = run.at(-1)!;
+    const words = run.flatMap((p) => (this.lines.get(p.step.id)?.words ?? []).map((w) => ({ ...w, start: w.start + p.start - first.start, end: w.end + p.start - first.start })));
+    // When each pointing step's ring appears (its first highlight), as run time.
+    const points = run.filter((p) => p.step.character?.point).flatMap((p) => {
+      const hl = this.of('target').find((e) => e.kind === 'highlight' && e.t >= p.capStart && e.t <= p.capEnd);
+      return hl ? [this.out(hl.t) - first.start] : [];
+    });
+    // Each step's mood from when it starts, as run time: the overlay blends into it.
+    const moods = run.flatMap((p) => (p.step.character?.mood ? [{ t: p.start - first.start, mood: p.step.character.mood }] : []));
+    const out = { key: `${first.step.id}:${corner}`, corner, moods, words, points, first, last };
+    for (const p of run) this.runs.set(p, out);
+    return out;
   }
 
   sceneState(placed: Placed, age: number, alpha: number): NonNullable<DrawState['scene']> {
@@ -391,7 +430,9 @@ export class Timeline {
     const { image: _, ...rest } = c;
     const shot = c.style === 'chapter' || c.image === false ? {} : this.shot(c.image || this.nearestRecorded(placed));
     const number = c.style === 'chapter' ? this.steps.filter((p) => p.step.card?.style === 'chapter').indexOf(placed) + 1 : undefined;
-    return { ...rest, start: c.start ?? 1, alpha, age, number, ...shot, backdrop: this.backdrop(placed.step) };
+    // The narration's word timings, so the title's words can land as they're spoken.
+    const words = this.lines.get(placed.step.id)?.words ?? [];
+    return { ...rest, start: c.start ?? 1, alpha, age, number, ...shot, words, backdrop: this.backdrop(placed.step) };
   }
 
   /** The step's backdrop for the stage: a built-in name, or a shader file's source. */
@@ -487,4 +528,7 @@ const smooth = (k: number) => {
   return x * x * (3 - 2 * x);
 };
 const easeInOut = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
+/** A recorded step with the corner character (cards and scenes are full frame: no corner). */
+export const hasCornerCharacter = (p?: Placed): p is Placed => !!p && !!p.step.character && !p.step.card && !p.step.scene;
+
 const fadeInOut = (t: number, a: number, b: number, d: number) => Math.max(0, Math.min(smooth((t - a) / d), smooth((b - t) / d)));

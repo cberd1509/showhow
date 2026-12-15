@@ -1,0 +1,268 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!--
+  showhow:iso — a stack of layers on an isometric floor: an architecture, a pipeline's tiers,
+  "what sits on what". Each layer is a slab that rises into place, bottom first, as it is named.
+
+  data:
+    kicker, title, highlight:   optional heading
+    layers:  [{ label, sub?, lift?, image?, cue? }]   bottom first, 2–5 layers
+             lift:  a lifted panel (a lift name, or a path to a lift file) laid on the slab's top
+             image: a picture laid on the slab's top (path relative to the spec)
+             label: the tag beside the slab (a slab with only a label is a plain coloured slab)
+    explode: { cue, gap? }   the stack pulls apart when `cue` is said (gap: how far, default 1.8× the spacing)
+    grid:    true (default) — a floor grid draws itself under the stack
+  Layers rise in physical order (bottom first) on their cue, with a small overshoot; the floor
+  turns a few degrees the whole time, so a long hold is never frozen. Built with CSS 3D:
+  rotateX(60deg) rotateZ(45deg) is the true-isometric plane, height is translateZ.
+
+  Technique after iart.ai's isometric-animation skill (MIT, Copyright (c) 2026 iart.ai,
+  https://github.com/iart-ai/explainer-video-skills).
+-->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100vw; height: 100vh; overflow: hidden; background: transparent; color: var(--text, #fff); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+  #head { position: absolute; left: 150px; top: 96px; right: 150px; }
+  .kicker { display: inline-flex; align-items: center; gap: 12px; padding: 9px 18px; border-radius: 999px; font-size: 22px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase;
+    background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+  h1 { font-family: var(--heading, var(--font)); margin-top: 22px; font-size: 64px; line-height: 1.05; letter-spacing: -.035em; font-weight: 750; }
+  h1 .hl { background: linear-gradient(100deg, var(--text, #fff) 10%, color-mix(in srgb, var(--accent) 55%, var(--text, #fff)) 60%, var(--accent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  /* Parallel projection: no perspective anywhere, so far things don't shrink. */
+  #world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-style: preserve-3d; }
+  #plane { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-style: preserve-3d; }
+  #grid { position: absolute; overflow: visible; }
+  #grid path { fill: none; stroke: color-mix(in srgb, var(--accent) 40%, var(--text, #fff)); stroke-opacity: .22; stroke-width: 2; }
+  .layer { position: absolute; transform-style: preserve-3d; }
+  .face { position: absolute; left: 0; top: 0; backface-visibility: visible; }
+  /* One light, fixed: top lightest, left side mid, right side darkest. */
+  .top { overflow: hidden; border-radius: 6px;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--slab) 92%, #fff), var(--slab));
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, #fff 22%, transparent); }
+  .top.content { background: var(--bg); }
+  .left { background: color-mix(in srgb, var(--slab) 72%, #000); transform-origin: 0 0; }
+  .right { background: color-mix(in srgb, var(--slab) 52%, #000); transform-origin: 0 0; }
+  .top > [data-lift] { transform-origin: 0 0; position: absolute; left: 0; top: 0; }
+  .top > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .shine { position: absolute; inset: 0; background: linear-gradient(125deg, rgba(255,255,255,.16), transparent 45%); pointer-events: none; }
+  #lines { position: absolute; inset: 0; width: 100vw; height: 100vh; overflow: visible; pointer-events: none; }
+  #lines path { fill: none; stroke: color-mix(in srgb, var(--accent) 70%, var(--text, #fff)); stroke-width: 2.5; stroke-dasharray: 2 7; stroke-linecap: round; }
+  #lines circle { fill: var(--accent); }
+  .tag { position: absolute; left: 0; top: 0; max-width: 520px; }
+  .tag b { display: block; font-size: 34px; font-weight: 720; letter-spacing: -.015em; line-height: 1.12; }
+  .tag span { display: block; margin-top: 6px; font-size: 23px; line-height: 1.3; color: var(--muted); }
+  @media (max-aspect-ratio: 1/1) { #head { left: 80px; right: 80px; top: 180px; } .tag { max-width: 330px; } .tag b { font-size: 32px; } .tag span { font-size: 22px; } }
+</style>
+</head>
+<body>
+<div id="head"></div>
+<div id="world"><div id="plane"></div></div>
+<svg id="lines"></svg>
+<div id="tags"></div>
+<script>
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const VERT = innerHeight > innerWidth;
+  const SLAB = 26;          // slab thickness, plane px
+  const RISE = 0.75;        // seconds for one layer to rise and settle
+  const COS60 = Math.cos(Math.PI / 3), SIN60 = Math.sin(Math.PI / 3);
+
+  window.showhowTimeline = async ({ data, at, gsap, kit, duration, theme }) => {
+    const { clamp01 } = kit;
+    const layers = data.layers || [];
+    if (!layers.length) throw new Error('showhow:iso: data.layers is empty');
+    const hasHead = data.title || data.kicker;
+    const hl = new Set((data.highlight || '').toLowerCase().split(/\s+/).filter(Boolean));
+    document.getElementById('head').innerHTML = hasHead ? `${data.kicker ? `<div class="kicker">${esc(data.kicker)}</div>` : ''}
+      ${data.title ? `<h1>${data.title.split(/(\s+)/).map((w) => hl.has(w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')) ? `<span class="hl">${esc(w)}</span>` : esc(w)).join('')}</h1>` : ''}` : '';
+
+    // Slab colours: the accent, stepping towards the palette (or lighter) as the stack rises.
+    const pal = [theme.accent, ...(theme.palette || [])];
+    const slabColour = (i) => pal.length > 1 ? pal[i % pal.length] : `color-mix(in srgb, ${theme.accent} ${100 - i * 14}%, ${theme.text || '#fff'})`;
+
+    // The footprint follows the first lift's (or image's) shape; plain slabs are a gentle rectangle.
+    const plane = document.getElementById('plane');
+    const built = layers.map((L, i) => {
+      const el = document.createElement('div');
+      el.className = 'layer';
+      el.style.setProperty('--slab', slabColour(i));
+      el.innerHTML = `<div class="face right"></div><div class="face left"></div><div class="face top${L.lift || L.image ? ' content' : ''}"></div>`;
+      const top = el.querySelector('.top');
+      let lift = null;
+      if (L.lift) { lift = kit.lift(L.lift); top.appendChild(lift); }
+      else if (L.image) top.innerHTML = `<img src="${esc(kit.asset(L.image))}">`;
+      if (!lift && !L.image) top.insertAdjacentHTML('beforeend', '<div class="shine"></div>');
+      plane.appendChild(el);
+      return { L, el, top, lift, faces: [...el.querySelectorAll('.face')] };
+    });
+    await kit.ready();
+    const first = built.find((b) => b.lift) || built.find((b) => b.L.image);
+    let aspect = 1.3;
+    if (first?.lift) aspect = parseFloat(first.lift.style.width) / parseFloat(first.lift.style.height);
+    else if (first) { const im = first.top.querySelector('img'); aspect = im.naturalWidth / Math.max(1, im.naturalHeight); }
+    aspect = Math.max(0.8, Math.min(1.8, aspect || 1.3));
+    const W = 760, D = Math.round(W / aspect);
+    plane.style.transform = '';
+    for (const b of built) {
+      Object.assign(b.el.style, { left: `${-W / 2}px`, top: `${-D / 2}px`, width: `${W}px`, height: `${D}px` });
+      Object.assign(b.top.style, { width: `${W}px`, height: `${D}px`, transform: `translateZ(${SLAB}px)` });
+      // The two sides the viewer sees: along the +y edge (left on screen) and the +x edge (right).
+      Object.assign(b.el.querySelector('.left').style, { top: `${D}px`, width: `${W}px`, height: `${SLAB}px`, transform: 'rotateX(90deg)' });
+      Object.assign(b.el.querySelector('.right').style, { left: `${W}px`, width: `${SLAB}px`, height: `${D}px`, transform: 'rotateY(-90deg)' });
+      if (b.lift) {
+        const k = Math.max(W / parseFloat(b.lift.style.width), D / parseFloat(b.lift.style.height));
+        b.lift.style.transform = `scale(${k})`;
+      }
+    }
+
+    // The floor grid: drawn flat on the plane, under the stack, 2× its footprint.
+    let gridPaths = [];
+    if (data.grid !== false) {
+      const G = 2.1, gw = W * G, gd = D * G, step = 60;
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.id = 'grid';
+      Object.assign(svg.style, { left: `${-gw / 2}px`, top: `${-gd / 2}px`, width: `${gw}px`, height: `${gd}px`, transform: 'translateZ(-60px)' });
+      svg.setAttribute('viewBox', `0 0 ${gw} ${gd}`);
+      // Fade out towards the edges, so the floor has no hard border.
+      svg.innerHTML = `<defs><radialGradient id="fade"><stop offset=".35" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><mask id="m"><rect width="${gw}" height="${gd}" fill="url(#fade)"/></mask></defs><g mask="url(#m)"></g>`;
+      const g = svg.querySelector('g');
+      const lines = [];
+      for (let x = (gw / 2) % step; x <= gw; x += step) lines.push({ d: `M${x} 0V${gd}`, c: Math.abs(x - gw / 2) });
+      for (let y = (gd / 2) % step; y <= gd; y += step) lines.push({ d: `M0 ${y}H${gw}`, c: Math.abs(y - gd / 2) });
+      lines.sort((a, b) => a.c - b.c);   // from the middle outwards
+      for (const l of lines) {
+        const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        p.setAttribute('d', l.d);
+        p.setAttribute('pathLength', '1');
+        p.style.strokeDasharray = '1 1';
+        g.appendChild(p);
+        gridPaths.push(p);
+      }
+      plane.insertBefore(svg, plane.firstChild);
+    }
+
+    // Tags beside the stack, joined to their slab by a dotted leader.
+    const tagsEl = document.getElementById('tags');
+    const linesEl = document.getElementById('lines');
+    for (const b of built) {
+      b.tag = document.createElement('div');
+      b.tag.className = 'tag';
+      b.tag.innerHTML = `${b.L.label ? `<b>${esc(b.L.label)}</b>` : ''}${b.L.sub ? `<span>${esc(b.L.sub)}</span>` : ''}`;
+      tagsEl.appendChild(b.tag);
+      b.leader = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      b.dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      b.dot.setAttribute('r', '6');
+      linesEl.append(b.leader, b.dot);
+      if (!b.L.label && !b.L.sub) b.tag.style.display = 'none';
+    }
+
+    // ---- Timing (seconds), all from the narration's cues. Bottom layer first, never out of order.
+    const times = [];
+    layers.forEach((L, i) => {
+      const fallback = 0.5 + i * 0.55;
+      const t = L.cue ? Math.max(0.3, at(L.cue, fallback) - 0.15) : fallback;
+      times.push(Math.max(t, i ? times[i - 1] + 0.18 : 0));
+    });
+    const explodeAt = data.explode ? (data.explode.cue ? at(data.explode.cue, times.at(-1) + 1.4) : times.at(-1) + 1.4) : Infinity;
+    const backOut = gsap.parseEase('back.out(1.4)');
+    const inOut = gsap.parseEase('power3.inOut');
+    const expoOut = gsap.parseEase('expo.out');
+    const gridAt = Math.max(0, times[0] - 0.45);
+
+    // ---- Layout: the stack fills what is left of the frame, sized for its settled pose. An explode
+    // pulls the view back as it opens (scale and position move with the spread), so the settled stack
+    // is never shrunk to make room for the exploded one.
+    const top = hasHead ? document.getElementById('head').getBoundingClientRect().bottom + 36 : VERT ? 200 : 110;
+    const floor = VERT ? 1480 : 866;
+    const tagW = Math.max(0, ...built.map((b) => b.tag.style.display === 'none' ? 0 : Math.min(b.tag.offsetWidth, VERT ? 330 : 520)));
+    // A tag's height never changes: measured once, not on every frame.
+    for (const b of built) b.tagH = b.tag.offsetHeight;
+    const edge = VERT ? 990 : 1770;
+    const left = VERT ? 70 : 150, right = edge - (tagW ? tagW + 70 : 0);
+    const world = document.getElementById('world');
+    const state = { gap: 0, spread: 1, drift: 0, scale: 1, x: 0, y: 0 };
+    // A layer rises out of the one beneath it (the first, out of the floor), so the stack builds up.
+    const zOf = (i, rise) => i * state.gap * state.spread - (1 - rise) * (i ? state.gap * state.spread : 140);
+    const pose = (rises) => {
+      plane.style.transform = `rotateX(60deg) rotateZ(${45 + state.drift}deg)`;
+      world.style.transform = `translate(${state.x}px, ${state.y}px) scale(${state.scale})`;
+      built.forEach((b, i) => { b.el.style.transform = `translateZ(${zOf(i, rises[i])}px)`; });
+    };
+    const spreadMax = data.explode ? (data.explode.gap ?? 1.8) : 1;
+    // Fit the stack at a spread: { scale, x, y, tagX }, with the stack and its tags centred as a pair.
+    const fitAt = (spread) => {
+      state.scale = 1; state.x = 0; state.y = 0; state.spread = spread; state.drift = 0;
+      pose(built.map(() => 1));
+      const boxes = built.map((b) => b.top.getBoundingClientRect());
+      const box = boxes.reduce((a, r) => ({ l: Math.min(a.l, r.left), t: Math.min(a.t, r.top), r: Math.max(a.r, r.right), b: Math.max(a.b, r.bottom + SLAB * SIN60) }), { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity });
+      const s = Math.min((right - left) / (box.r - box.l), (floor - top) / (box.b - box.t), 2.2);
+      const w = (box.r - box.l) * s, pair = w + (tagW ? 70 + tagW : 0);
+      const x0 = left + Math.max(0, (edge - left - pair) / 2);   // the stack's left edge on screen
+      return { scale: s, x: x0 - box.l * s, y: (top + floor) / 2 - ((box.t + box.b) / 2) * s, tagX: Math.min(x0 + w + 70, edge - tagW) };
+    };
+    // The spacing: as tight as the tags allow (their rows ≥ ~92 px apart on screen), so the slabs are big.
+    state.gap = Math.max(80, D * 0.2);
+    let fits;
+    for (let k = 0; k < 5; k++) {
+      fits = [fitAt(1), fitAt(spreadMax)];
+      const step = state.gap * SIN60 * fits[0].scale;   // screen distance between two seated slabs
+      if (step >= 92 || layers.length < 2) break;
+      state.gap *= 92 / step * 1.02;
+    }
+    const view = (e) => {
+      const [a, b] = fits;
+      state.scale = a.scale + (b.scale - a.scale) * e; state.x = a.x + (b.x - a.x) * e; state.y = a.y + (b.y - a.y) * e;
+      return a.tagX + (b.tagX - a.tagX) * e;
+    };
+    view(0);
+
+    // ---- One pure function of time draws every frame, so any seek lands exactly.
+    const apply = (t) => {
+      const rises = times.map((t0) => clamp01((t - t0) / RISE));
+      // Explode pulls the stack apart (and stays apart): a shared spread on every gap.
+      const ex = inOut(clamp01((t - explodeAt) / 0.9));
+      state.spread = 1 + (spreadMax - 1) * ex;
+      const tagX = view(ex);
+      // The floor keeps turning a few degrees: alive on a long hold, too slow to expose the trick.
+      state.drift = 2.2 * Math.sin(t * 0.42) - 1.2;
+      plane.style.transform = `rotateX(60deg) rotateZ(${45 + state.drift}deg)`;
+      world.style.transform = `translate(${state.x}px, ${state.y + Math.sin(t * 0.6) * 4}px) scale(${state.scale})`;
+      // All the writes that move the slabs, then one read of where their tops landed, then the tags:
+      // reading a rect between writes would lay the page out again for every layer.
+      built.forEach((b, i) => {
+        const p = rises[i];
+        const e = p > 0 ? backOut(p) : 0;
+        b.el.style.transform = `translateZ(${zOf(i, e)}px)`;
+        // Opacity on the faces, never on the layer: it would flatten the 3D slab into one plane.
+        for (const f of b.faces) f.style.opacity = String(clamp01(p * 3));
+      });
+      const rects = built.map((b) => b.top.getBoundingClientRect());
+      built.forEach((b, i) => {
+        // The tag follows its slab: level with the top face's middle.
+        const r = rects[i];
+        const cy = (r.top + r.bottom) / 2;
+        const ta = clamp01((t - times[i] - 0.25) / 0.45);
+        const te = expoOut(ta);
+        b.tag.style.transform = `translate(${tagX + (1 - te) * 30}px, ${cy - b.tagH / 2}px)`;
+        b.tag.style.opacity = String(ta);
+        const x0 = r.right - (r.right - r.left) * 0.18, x1 = tagX - 18;
+        b.leader.setAttribute('d', `M${x0} ${cy}H${x0 + (x1 - x0) * te}`);
+        b.leader.style.opacity = String(ta * 0.9);
+        b.dot.setAttribute('cx', x0); b.dot.setAttribute('cy', cy);
+        b.dot.style.opacity = String(ta);
+        b.leader.style.display = b.dot.style.display = b.tag.style.display === 'none' ? 'none' : '';
+      });
+      // The floor grid draws itself from the middle out.
+      gridPaths.forEach((p, i) => { p.style.strokeDashoffset = String(1 - expoOut(clamp01((t - gridAt - i * 0.025) / 0.7))); });
+    };
+    apply(0);
+
+    const tl = gsap.timeline();
+    tl.to({}, { duration: Math.max(duration, times.at(-1) + RISE + 0.5), ease: 'none', onUpdate() { apply(this.time()); } }, 0);
+    times.forEach((t) => kit.sfx(t, 'pop', 0.2));
+    if (data.explode && Number.isFinite(explodeAt)) kit.sfx(explodeAt, 'slide', 0.22);
+    return tl;
+  };
+</script>
+</body>
+</html>

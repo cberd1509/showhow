@@ -10,6 +10,8 @@ const USAGE = `showhow — narrated tutorial videos of any web app
   showhow voice <spec.yaml>              Generate narration (cached per line)
   showhow record <spec.yaml> [--headed]  Drive the app, paced by the narration
   showhow scene <spec.yaml> <step>      One scene alone: a sheet of stills, its sounds, the layout check
+  showhow character <spec.yaml>         The spec's character (theme.character): a sheet of its moods and
+                                             gestures, to approve before it appears in a video
   showhow render <spec.yaml> [--no-compress]
                                              Compose the video, captions and guide; compressed for the web
                                              unless --no-compress (the master stays in work/ either way)
@@ -17,8 +19,10 @@ const USAGE = `showhow — narrated tutorial videos of any web app
                                              voice + record + render
   showhow add <reactbits:Name | hyperframes:name> [--to vendor]
                                              Install a library's component next to the spec, for a scene or backdrop
-  showhow key [--status | --remove]          Save your ElevenLabs key (asked with hidden input, in your own
-                                             terminal) to ~/.config/showhow/.env; --status says if one is set
+  showhow key [deepgram] [--status | --remove]
+                                             Save your ElevenLabs key, or your Deepgram key (asked with hidden
+                                             input, in your own terminal) to ~/.config/showhow/.env; --status
+                                             says if one is set
 
 Output goes to showhow-output/<tutorial name>/ next to the yaml.`;
 
@@ -49,7 +53,7 @@ async function main() {
     }
     case 'key': {
       const { key } = await import('./key.ts');
-      return key({ status: values.status, remove: values.remove });
+      return key({ status: values.status, remove: values.remove }, rest[0]);
     }
     case 'login': {
       const { login } = await import('./login.ts');
@@ -72,6 +76,10 @@ async function main() {
       const { previewScene } = await import('./scene.ts');
       if (!rest[1]) throw new Error("which step? showhow scene <spec> <step>");
       return previewScene(need(rest[0]), rest[1]);
+    }
+    case 'character': {
+      const { characterSheet } = await import('./charsheet.ts');
+      return characterSheet(need(rest[0]));
     }
     case 'render': {
       const { render } = await import('./render.ts');

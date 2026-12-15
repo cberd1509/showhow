@@ -61,14 +61,49 @@ export type Backdrop =
   | { react: string; props?: Record<string, unknown>; export?: string }
   | { hyperframes: string; vars?: Record<string, unknown> };
 
+export interface Voice {
+  /** `deepgram`: Deepgram Aura (`voice` is the model, key in DEEPGRAM_API_KEY), to match a product that speaks with it. */
+  provider?: 'elevenlabs' | 'deepgram' | 'say';
+  voice?: string;
+  model?: string;
+  language?: string;
+  /** ElevenLabs voice settings, to match a voice as another product plays it. Not for eleven_v3 beyond `stability`. */
+  settings?: { stability?: number; similarity_boost?: number; style?: number; use_speaker_boost?: boolean };
+  /** Playback pace, pitch kept (1.2 is 20% faster). Applied to the cached audio: changing it costs nothing. */
+  speed?: number;
+  /** Written form → spoken form. Scripts and captions keep the written one. */
+  pronounce?: Record<string, string>;
+}
+
+/** A mascot's look (see src/kit/character.ts). */
+export interface CharacterLook {
+  name?: string;
+  body?: 'blob' | 'round' | 'pill' | 'drop' | 'box';
+  colors?: { body?: string; accent?: string; ink?: string };
+  eyes?: 'dot' | 'oval' | 'arc';
+  brows?: boolean;
+  accessory?: 'sprout' | 'antenna' | 'headset' | 'none';
+  arms?: boolean;
+  feet?: boolean;
+  mood?: 'neutral' | 'happy' | 'curious' | 'surprised' | 'proud';
+}
+
 export interface Step {
   id: string;
   /** Short title, shown as the step chip and the guide heading. */
   title?: string;
   /** Narration for this step. */
   say?: string;
+  /** Another speaker for this step (a dialogue): what it sets replaces the spec's `voice`, the rest is kept. */
+  voice?: Voice;
   do?: Action[];
   /** A full-screen card instead of the app (intro, outro, steps not recorded). */
+  /**
+   * On a recorded step: the video's character (theme.character) small in a screen corner, above the
+   * captions, speaking the narration; `point` turns it toward the step's highlight ring when it appears.
+   * Consecutive steps with a character share one (it enters once).
+   */
+  character?: { corner?: 'br' | 'bl'; point?: boolean; mood?: CharacterLook['mood'] };
   card?: {
     kicker?: string;
     title: string;
@@ -127,14 +162,9 @@ export interface Spec {
    */
   fresh?: boolean;
   viewport?: { width: number; height: number; scale: number };
-  voice?: {
-    provider?: 'elevenlabs' | 'say';
-    voice?: string;
-    model?: string;
-    language?: string;
-    /** Written form → spoken form. Scripts and captions keep the written one. */
-    pronounce?: Record<string, string>;
-  };
+  voice?: Voice;
+  /** Seconds of silence after each spoken line (default 0.6). A dialogue wants about 0.3. */
+  pause?: number;
   /** A bed under the narration: generated from `prompt` (ElevenLabs) or a `file`. Ducks under the voice. */
   /** How much the bed dips under the voice (compressor ratio, default 8; a trailer wants ~3). */
   music?: { prompt?: string; file?: string; volume?: number; duck?: number };
@@ -164,6 +194,12 @@ export interface Spec {
     app?: { background?: string; surface?: string; text?: string; muted?: string; accent?: string; font?: string; headingFont?: string; radius?: string };
     /** A CSS file of @font-face rules (probe writes one), so the app's fonts render without the app. */
     fonts?: string;
+    /**
+     * The video's mascot, drawn by kit.character and the showhow:character scene: one body shape and a
+     * face, in the theme's colours unless `colors` says otherwise (body: accent; accent: palette[0];
+     * ink: the text or background colour, whichever reads on the body). Preview: `showhow character`.
+     */
+    character?: CharacterLook;
   };
   privacy?: { blur?: string[] };
   mock?: {

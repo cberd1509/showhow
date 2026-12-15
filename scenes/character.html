@@ -1,0 +1,153 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!--
+  showhow:character — the video's mascot (theme.character) speaks this step's narration, lip-synced,
+  alone, beside a lifted piece of the app (pointing at it on cue), or beside a wordmark.
+
+  data:
+    mood:    neutral | happy | curious | surprised | proud     the mood it starts in
+    enter:   drop | pop | slide | hop   (default drop; none: already there)
+    exit:    drop | pop | slide | hop   leaves at the end of the step (default: stays)
+    beside:  { lift, title? }   a lifted panel beside it (a lift name or a path to a lift file)
+    do:      [{ act, cue?, at? }]   on the narration's `cue` word:
+             act: wave | nod | think | celebrate | shrug | point, or a mood (happy, curious, …)
+             at:  'lift' (default for point) points at the panel; or a CSS selector in the panel
+    word:    a wordmark beside it (a name, the product)       line: a line under it, on `lineCue`
+    kicker, title:   an optional heading (alone or beside a panel)
+  One gesture per sentence reads best; the character keeps breathing, blinking and swaying between them.
+-->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100vw; height: 100vh; overflow: hidden; background: transparent; color: var(--text); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+  #head { position: absolute; left: 150px; top: 96px; right: 150px; }
+  .kicker { display: inline-flex; align-items: center; gap: 12px; padding: 9px 18px; border-radius: 999px; font-size: 22px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase;
+    background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+  h1 { font-family: var(--heading, var(--font)); margin-top: 22px; font-size: 64px; line-height: 1.05; letter-spacing: -.035em; font-weight: 750; }
+  #glow { position: absolute; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--accent) 26%, transparent), transparent 64%); }
+  #char { position: absolute; }
+  #panel { position: absolute; transform-origin: 0 0; }
+  #panel .frame { position: absolute; left: 0; top: 0; border-radius: 18px; overflow: hidden;
+    box-shadow: 0 40px 100px rgba(0,0,0,.35), 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent); }
+  #panel .frame > [data-lift] { transform-origin: 0 0; position: absolute; left: 0; top: 0; }
+  #ring { position: absolute; border-radius: 22px; box-shadow: 0 0 0 4px var(--accent), 0 0 0 12px color-mix(in srgb, var(--accent) 25%, transparent); opacity: 0; pointer-events: none; }
+  #word { position: absolute; font-family: var(--heading); font-weight: 700; font-size: 170px; letter-spacing: -.035em; line-height: 1; white-space: nowrap; }
+  #word span { display: inline-block; }
+  #word span.dot { color: var(--accent); }
+  #line { position: absolute; font-family: var(--heading); font-weight: 500; font-size: 60px; line-height: 1.15; }
+  #line em { font-style: normal; color: color-mix(in srgb, var(--accent) 70%, var(--text)); }
+</style>
+</head>
+<body>
+<div id="glow"></div>
+<div id="head"></div>
+<div id="panel"><div class="frame"></div></div>
+<div id="ring"></div>
+<div id="char"></div>
+<div id="word"></div>
+<div id="line"></div>
+<script>
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  window.showhowTimeline = async ({ data, at, gsap, kit, duration }) => {
+    const W = innerWidth, H = innerHeight, VERT = H > W;
+    const $ = (id) => document.getElementById(id);
+    const head = $('head');
+    if (data.title || data.kicker) head.innerHTML = `${data.kicker ? `<div class="kicker">${esc(data.kicker)}</div>` : ''}${data.title ? `<h1>${esc(data.title)}</h1>` : ''}`;
+    if (VERT) Object.assign(head.style, { left: '80px', right: '80px', top: '180px' });
+    const headBottom = head.innerHTML ? head.getBoundingClientRect().bottom + 30 : VERT ? 200 : 110;
+
+    // A lifted panel beside the character.
+    let lift = null;
+    if (data.beside?.lift) { lift = kit.lift(data.beside.lift); $('panel').querySelector('.frame').appendChild(lift); }
+    if (data.word) $('word').innerHTML = [...data.word].map((c) => `<span>${esc(c)}</span>`).join('') + '<span class="dot">.</span>';
+    if (data.line) { const ws = data.line.split(' '); $('line').innerHTML = esc(ws.slice(0, -2).join(' ')) + ' <em>' + esc(ws.slice(-2).join(' ')) + '</em>'; }
+    await kit.ready();
+
+    // ---- Layout. The character is sized for the frame: big when alone, a third of it beside something.
+    const floor = VERT ? 1490 : 870;
+    let cx, size;
+    const panel = $('panel'), frame = panel.querySelector('.frame');
+    if (lift) {
+      const lw = parseFloat(lift.style.width) || lift.offsetWidth, lh = parseFloat(lift.style.height) || lift.offsetHeight;
+      const box = VERT ? { x: 80, y: headBottom, w: W - 160, h: 940 - headBottom } : { x: 720, y: headBottom, w: 1770 - 720, h: floor - headBottom };
+      const k = Math.min(box.w / lw, box.h / lh, 2);
+      Object.assign(frame.style, { width: `${lw * k}px`, height: `${lh * k}px` });
+      lift.style.transform = `scale(${k})`;
+      Object.assign(panel.style, { left: `${box.x + (box.w - lw * k) / 2}px`, top: `${box.y + (box.h - lh * k) / 2}px` });
+      size = VERT ? 440 : 540; cx = VERT ? W / 2 + 160 : 380;
+    } else if (data.word) {
+      size = VERT ? 460 : 480;
+      cx = VERT ? W / 2 : W / 2 - ($('word').offsetWidth + 40 + size) / 2 + size / 2;
+    } else {
+      size = Math.min(VERT ? 760 : 620, (floor - headBottom) / 1.2);
+      cx = W / 2;
+    }
+    const ch = size * 1.2;
+    const charTop = data.word && VERT ? 330 : floor - ch;
+    const charEl = $('char');
+    Object.assign(charEl.style, { left: `${cx - size / 2}px`, top: `${charTop}px`, width: `${size}px`, height: `${ch}px` });
+    const glow = $('glow');
+    Object.assign(glow.style, { left: `${cx - size}px`, top: `${charTop + ch * 0.55 - size}px`, width: `${size * 2}px`, height: `${size * 2}px` });
+    if (data.word) {
+      const word = $('word'), line = $('line');
+      const wb = word.getBoundingClientRect();
+      let wx, wy;
+      if (VERT) { wx = W / 2 - wb.width / 2; wy = charTop + ch + 10; }
+      else { wx = cx + size / 2 + 40; wy = charTop + ch * 0.42 - wb.height / 2; }
+      Object.assign(word.style, { left: `${wx}px`, top: `${wy}px` });
+      if (data.line) {
+        const lw = VERT ? W - 160 : Math.max(wb.width, 900);
+        Object.assign(line.style, { width: `${lw}px`, textAlign: VERT ? 'center' : 'left', left: `${VERT ? 80 : wx + 6}px`, top: `${wy + wb.height + (VERT ? 40 : 30)}px` });
+      }
+    }
+
+    // ---- The character, and what it does when.
+    const tl = gsap.timeline();
+    const c = kit.character(charEl);
+    if (data.mood) c.mood(tl, data.mood, 0);
+    if (data.enter !== 'none') c.enter(tl, data.enter || 'drop', 0.05);
+    c.say(tl);
+    tl.fromTo(glow, { scale: 0.4, opacity: 0 }, { scale: 1, opacity: 1, duration: 1.2, ease: 'expo.out' }, 0);
+
+    const panelAt = lift ? Math.min(0.5, duration / 4) : 0;
+    if (lift) {
+      tl.fromTo(panel, { x: VERT ? 0 : 80, y: VERT ? 60 : 0, opacity: 0, rotate: VERT ? 0 : 2 }, { x: 0, y: 0, opacity: 1, rotate: 0, duration: 0.9, ease: 'expo.out' }, panelAt);
+      // A slow push keeps the panel alive while the character talks.
+      tl.fromTo(frame, { scale: 1 }, { scale: 1.03, duration: Math.max(1, duration), ease: 'none', transformOrigin: '50% 50%' }, 0);
+      kit.sfx(panelAt, 'slide', 0.18);
+    }
+    const moods = kit.characterMoods;
+    let last = -1;
+    for (const d of data.do || []) {
+      const t = Math.max(0.9, d.cue ? at(d.cue, last + 1.2) - 0.25 : last + 1.2);
+      last = t;
+      if (moods.includes(d.act)) { c.mood(tl, d.act, t); continue; }
+      if (d.act === 'point') {
+        if (!lift) throw new Error('showhow:character: point needs beside.lift');
+        const target = d.at && d.at !== 'lift' ? frame.querySelector(d.at) : frame;
+        if (!target) throw new Error(`showhow:character: no "${d.at}" in the lift`);
+        const r = target.getBoundingClientRect();
+        c.point(tl, r, t);
+        // The panel answers: a ring around what is pointed at.
+        const ring = $('ring');
+        Object.assign(ring.style, { left: `${r.left - 10}px`, top: `${r.top - 10}px`, width: `${r.width + 20}px`, height: `${r.height + 20}px` });
+        tl.fromTo(ring, { opacity: 0, scale: 1.04 }, { opacity: 1, scale: 1, duration: 0.4, ease: 'back.out(2)' }, t + 0.25);
+        tl.to(ring, { opacity: 0, duration: 0.5 }, t + 1.8);
+        kit.sfx(t + 0.25, 'pop', 0.18);
+      } else c.do(tl, d.act, t);
+    }
+
+    if (data.word) {
+      const tw = Math.max(0.9, at(data.word, 1.1) - 0.05);
+      tl.from('#word span', { y: 80, opacity: 0, scale: 0.5, duration: 0.6, stagger: 0.05, ease: 'back.out(2.2)' }, tw);
+      kit.sfx(tw, 'pop', 0.22);
+      if (data.line) tl.fromTo('#line', { y: 30, opacity: 0, filter: 'blur(10px)' }, { y: 0, opacity: 1, filter: 'blur(0px)', duration: 0.8, ease: 'expo.out' }, Math.max(tw + 0.6, at(data.lineCue || '', tw + 1.2) - 0.3));
+    }
+    if (data.exit) c.exit(tl, data.exit, Math.max(1, duration - 1.2));
+    tl.to({}, { duration: Math.max(0.01, duration) }, 0);
+    return tl;
+  };
+</script>
+</body>
+</html>

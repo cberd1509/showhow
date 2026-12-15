@@ -1,0 +1,3 @@
+# The motion test bed at 9:16.
+extends: motion.yaml
+format: vertical
