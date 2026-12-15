@@ -101,7 +101,7 @@
     if (first?.lift) aspect = parseFloat(first.lift.style.width) / parseFloat(first.lift.style.height);
     else if (first) { const im = first.top.querySelector('img'); aspect = im.naturalWidth / Math.max(1, im.naturalHeight); }
     aspect = Math.max(0.8, Math.min(1.8, aspect || 1.3));
-    const W = 600, D = Math.round(W / aspect);
+    const W = 760, D = Math.round(W / aspect);
     plane.style.transform = '';
     for (const b of built) {
       Object.assign(b.el.style, { left: `${-W / 2}px`, top: `${-D / 2}px`, width: `${W}px`, height: `${D}px` });
@@ -169,12 +169,14 @@
     const expoOut = gsap.parseEase('expo.out');
     const gridAt = Math.max(0, times[0] - 0.45);
 
-    // ---- Layout: the stack fits what is left of the frame, at its widest (exploded) pose.
-    const top = hasHead ? document.getElementById('head').getBoundingClientRect().bottom + 50 : VERT ? 220 : 130;
-    const floor = VERT ? 1470 : 860;
+    // ---- Layout: the stack fills what is left of the frame, sized for its settled pose. An explode
+    // pulls the view back as it opens (scale and position move with the spread), so the settled stack
+    // is never shrunk to make room for the exploded one.
+    const top = hasHead ? document.getElementById('head').getBoundingClientRect().bottom + 36 : VERT ? 200 : 110;
+    const floor = VERT ? 1480 : 866;
     const tagW = Math.max(0, ...built.map((b) => b.tag.style.display === 'none' ? 0 : Math.min(b.tag.offsetWidth, VERT ? 330 : 520)));
-    const edge = VERT ? 980 : 1740;
-    const left = VERT ? 80 : 150, right = edge - (tagW ? tagW + 80 : 0);
+    const edge = VERT ? 990 : 1770;
+    const left = VERT ? 70 : 150, right = edge - (tagW ? tagW + 70 : 0);
     const world = document.getElementById('world');
     const state = { gap: 0, spread: 1, drift: 0, scale: 1, x: 0, y: 0 };
     // A layer rises out of the one beneath it (the first, out of the floor), so the stack builds up.
@@ -185,38 +187,40 @@
       built.forEach((b, i) => { b.el.style.transform = `translateZ(${zOf(i, rises[i])}px)`; });
     };
     const spreadMax = data.explode ? (data.explode.gap ?? 1.8) : 1;
-    // The spacing: enough that the tags beside the slabs never meet (≥ ~96 px apart on screen).
-    const fit = () => {
-      state.scale = 1; state.x = 0; state.y = 0; state.spread = spreadMax; state.drift = 0;
+    // Fit the stack at a spread: { scale, x, y, tagX }, with the stack and its tags centred as a pair.
+    const fitAt = (spread) => {
+      state.scale = 1; state.x = 0; state.y = 0; state.spread = spread; state.drift = 0;
       pose(built.map(() => 1));
       const boxes = built.map((b) => b.top.getBoundingClientRect());
       const box = boxes.reduce((a, r) => ({ l: Math.min(a.l, r.left), t: Math.min(a.t, r.top), r: Math.max(a.r, r.right), b: Math.max(a.b, r.bottom + SLAB * SIN60) }), { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity });
-      const s = Math.min((right - left) / (box.r - box.l), (floor - top) / (box.b - box.t), 1.25);
-      state.scale = s;
-      state.x = (left + right) / 2 - ((box.l + box.r) / 2) * s;
-      state.y = (top + floor) / 2 - ((box.t + box.b) / 2) * s;
-      pose(built.map(() => 1));
-      return s;
+      const s = Math.min((right - left) / (box.r - box.l), (floor - top) / (box.b - box.t), 2.2);
+      const w = (box.r - box.l) * s, pair = w + (tagW ? 70 + tagW : 0);
+      const x0 = left + Math.max(0, (edge - left - pair) / 2);   // the stack's left edge on screen
+      return { scale: s, x: x0 - box.l * s, y: (top + floor) / 2 - ((box.t + box.b) / 2) * s, tagX: Math.min(x0 + w + 70, edge - tagW) };
     };
-    state.gap = Math.max(110, D * 0.32);
-    for (let k = 0; k < 4; k++) {
-      const s = fit();
-      const step = state.gap * SIN60 * s;   // screen distance between two seated slabs
-      if (step >= 96 || layers.length < 2) break;
-      state.gap *= 96 / step * 1.02;
+    // The spacing: as tight as the tags allow (their rows ≥ ~92 px apart on screen), so the slabs are big.
+    state.gap = Math.max(80, D * 0.2);
+    let fits;
+    for (let k = 0; k < 5; k++) {
+      fits = [fitAt(1), fitAt(spreadMax)];
+      const step = state.gap * SIN60 * fits[0].scale;   // screen distance between two seated slabs
+      if (step >= 92 || layers.length < 2) break;
+      state.gap *= 92 / step * 1.02;
     }
-    fit();
-    // Tags sit just right of the stack; the pair is centred in the frame.
-    const stackRight = Math.max(...built.map((b) => b.top.getBoundingClientRect().right));
-    const room = edge - (stackRight + (tagW ? 80 + tagW : 0));
-    if (room > 0) state.x += room / 2;
-    const tagX = Math.min(stackRight + (room > 0 ? room / 2 : 0) + 80, edge - tagW);
+    const view = (e) => {
+      const [a, b] = fits;
+      state.scale = a.scale + (b.scale - a.scale) * e; state.x = a.x + (b.x - a.x) * e; state.y = a.y + (b.y - a.y) * e;
+      return a.tagX + (b.tagX - a.tagX) * e;
+    };
+    view(0);
 
     // ---- One pure function of time draws every frame, so any seek lands exactly.
     const apply = (t) => {
       const rises = times.map((t0) => clamp01((t - t0) / RISE));
       // Explode pulls the stack apart (and stays apart): a shared spread on every gap.
-      state.spread = 1 + (spreadMax - 1) * inOut(clamp01((t - explodeAt) / 0.9));
+      const ex = inOut(clamp01((t - explodeAt) / 0.9));
+      state.spread = 1 + (spreadMax - 1) * ex;
+      const tagX = view(ex);
       // The floor keeps turning a few degrees: alive on a long hold, too slow to expose the trick.
       state.drift = 2.2 * Math.sin(t * 0.42) - 1.2;
       plane.style.transform = `rotateX(60deg) rotateZ(${45 + state.drift}deg)`;

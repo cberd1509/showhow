@@ -172,7 +172,11 @@ export type Part =
   | { kind: 'slab'; plan: Plan; z: number; h: number; color?: string; lift?: number; ticks?: boolean; label?: string }
   | { kind: 'cylinder'; cx: number; cy: number; r: number; z: number; h: number; color?: string; lift?: number; ticks?: boolean; label?: string };
 
-export type DrawOptions = { width: number; height: number; explode?: number; color?: string; line?: string; pad?: number; projection?: Projection; azimuth?: number };
+/**
+ * fit: 'pose' (default) fits the object as it stands at this `explode`, so the settled object fills
+ * the box and the view pulls back as it opens; 'exploded' fits it fully apart, so the frame never moves.
+ */
+export type DrawOptions = { width: number; height: number; explode?: number; color?: string; line?: string; pad?: number; projection?: Projection; azimuth?: number; fit?: 'pose' | 'exploded' };
 
 const SHADE_MIX = [46, 58, 70, 82]; // % of the colour (the rest black) per light shade, darkest first
 
@@ -183,13 +187,14 @@ function bounds(part: Part, lift: number): Point3[] {
 }
 
 /**
- * Draws parts as one SVG string, back to front. The projection is fitted to the exploded object
- * (so the frame never moves as it opens) unless one is given. Returns { svg, projection, anchors }:
+ * Draws parts as one SVG string, back to front. The projection is fitted to the object as posed (or,
+ * with fit: 'exploded', fully apart) unless one is given. Returns { svg, projection, anchors }:
  * anchors[i] is each part's top-centre on screen, for labels.
  */
 export function draw(parts: Part[], o: DrawOptions) {
   const explode = o.explode ?? 0;
-  const p = o.projection ?? fitProjection(parts.flatMap((pt) => bounds(pt, pt.lift ?? 0)), o.width, o.height, { pad: o.pad ?? 24, azimuth: o.azimuth });
+  const k = o.fit === 'exploded' ? 1 : explode;
+  const p = o.projection ?? fitProjection(parts.flatMap((pt) => bounds(pt, (pt.lift ?? 0) * k)), o.width, o.height, { pad: o.pad ?? 24, azimuth: o.azimuth });
   const line = o.line ?? 'rgba(0,0,0,.55)';
   const items = parts.map((part, i) => {
     const z = part.z + (part.lift ?? 0) * explode;
@@ -211,6 +216,6 @@ export function draw(parts: Part[], o: DrawOptions) {
     // Paint order: lower first, then farther first; a part above another always paints after it.
     return { svg, key: z * 1e3 + depthOf([c[0], c[1], 0], p), anchor: project([c[0], c[1], z + part.h], p) };
   });
-  const order = items.map((it, i) => i).sort((a, b) => items[a].key - items[b].key);
+  const order = items.map((_, i) => i).sort((a, b) => items[a].key - items[b].key);
   return { svg: order.map((i) => items[i].svg).join(''), projection: p, anchors: items.map((it) => it.anchor) };
 }

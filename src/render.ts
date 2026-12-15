@@ -62,10 +62,11 @@ export async function render(file: string, opts: { compress?: boolean } = {}) {
   const problems: string[] = [];
   for (const [what, state] of layouts) {
     await page.evaluate((s) => (window as any).draw(s), state);
-    const checks = await page.evaluate(() => { const w = window as any; return { layout: w.layoutIssues() as string[], palette: w.paletteIssues() as string[], legibility: w.legibilityIssues() as string[] }; });
+    const checks = await page.evaluate(() => { const w = window as any; return { layout: w.layoutIssues() as string[], palette: w.paletteIssues() as string[], legibility: w.legibilityIssues() as string[], fill: w.fillIssues() as string[] }; });
     for (const issue of checks.layout) problems.push(`${what}: ${issue}`);
     for (const w of checks.palette) console.warn(`render: palette: ${what}: ${w}`);
     for (const w of checks.legibility) console.warn(`render: legibility: ${what}: ${w}`);
+    for (const w of checks.fill) console.warn(`render: fill: ${what}: ${w}`);
   }
   if (problems.length) {
     await browser.close();

@@ -394,6 +394,34 @@
     return issues;
   };
 
+  // How much of the safe area a settled scene fills: the box around everything it draws (text,
+  // SVG, canvas, images, painted boxes), leaving out its heading (h1, h2, .kicker, #head) and
+  // anything frame-sized (a full-bleed background). A warning below 35%: the content reads as small.
+  window.fillIssues = () => {
+    const frame = $('scene');
+    if (!(Number(frame.style.opacity) > 0) || !frame.contentDocument) return [];
+    const doc = frame.contentDocument, win = frame.contentWindow, S = G.safe;
+    const safeArea = (S.right - S.left) * (S.bottom - S.top);
+    let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+    const transparent = (c) => !c || c === 'transparent' || /rgba\(.*,\s*0\)$/.test(c);
+    for (const el of doc.body.querySelectorAll('*')) {
+      if (el.closest('h1, h2, .kicker, #head, header')) continue;
+      const cs = win.getComputedStyle(el);
+      if (cs.visibility === 'hidden' || cs.display === 'none' || opacityOf(el, win) < 0.05) continue;
+      const tag = el.tagName.toLowerCase();
+      const text = [...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim());
+      // An SVG counts by its drawn shapes, not its (often frame-sized) viewport.
+      const drawn = text || ['canvas', 'img', 'video', 'path', 'circle', 'ellipse', 'rect', 'polygon', 'line', 'text'].includes(tag) || !transparent(cs.backgroundColor) || cs.backgroundImage !== 'none';
+      if (!drawn) continue;
+      const g = el.getBoundingClientRect();
+      if (g.width < 2 || g.height < 2 || g.width * g.height > 0.8 * G.width * G.height) continue;
+      l = Math.min(l, Math.max(g.left, 0)); t = Math.min(t, Math.max(g.top, 0)); r = Math.max(r, Math.min(g.right, G.width)); b = Math.max(b, Math.min(g.bottom, G.height));
+    }
+    if (r <= l || b <= t) return [];
+    const fill = ((r - l) * (b - t)) / safeArea;
+    return fill < 0.35 ? [`scene content fills ${(fill * 100).toFixed(0)}% of the safe area (${Math.round(r - l)}×${Math.round(b - t)} px): scale it up toward 50–60%`] : [];
+  };
+
   let builtTitle = null;
   function buildTitle(h1, title, highlight) {
     const key = title + '|' + (highlight || '');

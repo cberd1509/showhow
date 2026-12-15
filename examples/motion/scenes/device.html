@@ -18,18 +18,18 @@
   window.showhowTimeline = ({ data, at, gsap, kit, duration, theme }) => {
     document.querySelector('h1').textContent = data.title;
     const V = innerHeight > innerWidth;
-    const box = V ? { x: 90, y: 360, w: 900, h: 1060 } : { x: 360, y: 230, w: 1200, h: 640 };
+    const box = V ? { x: 70, y: 330, w: 940, h: 1140 } : { x: 240, y: 180, w: 1440, h: 700 };
     const svg = document.getElementById('art');
     Object.assign(svg.style, { left: box.x + 'px', top: box.y + 'px', width: box.w + 'px', height: box.h + 'px' });
     const parts = [
       { kind: 'slab', plan: { x: 0, y: 0, w: 200, d: 140, r: 14 }, z: 0, h: 18, color: theme.palette?.[0] || theme.accent, label: 'Base' },
-      { kind: 'slab', plan: { x: 14, y: 14, w: 172, d: 112, r: 8 }, z: 18, h: 6, lift: 60, ticks: true, label: 'Board' },
-      { kind: 'cylinder', cx: 140, cy: 70, r: 32, z: 24, h: 22, lift: 130, ticks: true, color: '#f2f2ef', label: 'Dial' },
+      { kind: 'slab', plan: { x: 14, y: 14, w: 172, d: 112, r: 8 }, z: 18, h: 6, lift: 42, ticks: true, label: 'Board' },
+      { kind: 'cylinder', cx: 140, cy: 70, r: 32, z: 24, h: 22, lift: 92, ticks: true, color: '#f2f2ef', label: 'Dial' },
     ];
     const tags = parts.map((p) => { const d = document.createElement('div'); d.className = 'tag'; d.textContent = p.label; document.body.appendChild(d); return d; });
     const st = { explode: 0, rise: 0 };
     const paint = () => {
-      const { svg: s, anchors } = kit.iso.draw(parts, { width: box.w, height: box.h, explode: st.explode, pad: 60 });
+      const { svg: s, anchors } = kit.iso.draw(parts, { width: box.w, height: box.h, explode: st.explode, pad: 24 });
       svg.innerHTML = s;
       anchors.forEach(([x, y], i) => { tags[i].style.left = box.x + x + 170 + 'px'; tags[i].style.top = box.y + y - 20 + 'px'; tags[i].style.opacity = String(st.explode); });
     };

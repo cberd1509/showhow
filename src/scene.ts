@@ -70,7 +70,7 @@ export async function previewScene(file: string, id: string) {
     const holds = describeHolds(await staticHolds(page, (t) => ({ camera, t: 4, scene: state(t) }), duration, holdLimit(spec.style)));
     // Settled, for the layout check below.
     await page.evaluate((s) => (window as any).draw(s), { camera, t: 4, scene: state(duration * 7.5 / 8) });
-    const { issues, palette, legibility } = await page.evaluate(() => { const w = window as any; return { issues: w.layoutIssues() as string[], palette: w.paletteIssues() as string[], legibility: w.legibilityIssues() as string[] }; });
+    const { issues, palette, legibility, fill } = await page.evaluate(() => { const w = window as any; return { issues: w.layoutIssues() as string[], palette: w.paletteIssues() as string[], legibility: w.legibilityIssues() as string[], fill: w.fillIssues() as string[] }; });
     const sheet = path.join(dirOut, 'sheet.jpg');
     execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...stills.flatMap((f) => ['-i', f]), '-filter_complex',
       stills.map((_, i) => `[${i}:v]scale=640:-1[v${i}]`).join(';') + ';' + stills.map((_, i) => `[v${i}]`).join('') + 'xstack=inputs=8:layout=0_0|w0_0|w0+w1_0|w0+w1+w2_0|0_h0|w0_h0|w0+w1_h0|w0+w1+w2_h0', sheet]);
@@ -80,6 +80,7 @@ export async function previewScene(file: string, id: string) {
     if (errors.length) console.log(`  errors:\n    ${errors.join('\n    ')}`);
     console.log(issues.length ? `  layout (settled):\n    ${issues.join('\n    ')}` : '  layout: clean');
     console.log(palette.length ? `  palette:\n    ${palette.join('\n    ')}` : '  palette: on brand');
+    console.log(fill.length ? `  fill (warning):\n    ${fill.join('\n    ')}` : '  fill: fills the frame');
     console.log(holds.length ? `  motion (warning):\n    ${holds.join('\n    ')}` : '  motion: never frozen');
     console.log(legibility.length ? `  legibility:\n    ${legibility.join('\n    ')}` : '  legibility: readable');
   } finally {
