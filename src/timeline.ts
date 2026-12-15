@@ -62,9 +62,7 @@ export interface TransitionState {
   p: number;
   tail?: number;
   from: DrawState;
-  /** The outgoing state is the same every frame (a held page, a card, a match's last frame): one picture. */
-  frozen: boolean;
-  /** match: the element's selector in each scene, and the incoming scene where its box is measured (when the morph lands). */
+  /** match: the element's selector in each scene, and the incoming scene settled, where its box is measured (where the morph lands). */
   match?: { from: string; to: string; toScene: NonNullable<DrawState['scene']> };
 }
 
@@ -250,10 +248,16 @@ export class Timeline {
     return this.steps.filter((p) => p.start <= t).at(-1) ?? this.steps[0];
   }
 
-  /** The transition into steps[i], if the spec gives one (the first step comes in from nothing). */
+  /**
+   * The transition into steps[i], if the spec gives one (the first step comes in from nothing). It fits
+   * inside the step: a short step shortens it (and a match's hand-over tail), never cuts it off mid-way.
+   */
   private transitionInto(i: number) {
     const t = i > 0 ? transitionOf(this.steps[i].step) : undefined;
-    return t && { ...t, duration: t.duration ?? TRANSITION_SECONDS[t.type] };
+    if (!t) return undefined;
+    const len = this.steps[i].end - this.steps[i].start;
+    const duration = Math.min(t.duration ?? TRANSITION_SECONDS[t.type], len);
+    return { ...t, duration, tail: t.type === 'match' ? Math.max(0, Math.min(MATCH_TAIL, len - duration)) : 0 };
   }
 
   /** The old dissolves at the boundary into steps[i] give way to the spec's transition. */
@@ -348,11 +352,11 @@ export class Timeline {
     const placed = this.stepAt(t);
     const i = placed ? this.steps.indexOf(placed) : -1;
     // A composed transition: the outgoing beat as it was just before this one started, taken before the
-    // camera moves on (the camera is a spring stepped in order). A scene keeps playing under it; a match
-    // holds the scene's last frame, where its element was measured.
+    // camera moves on (the camera is a spring stepped in order). The stage takes it as one picture and
+    // holds it: a scene is not replayed underneath, so its clock never runs backwards or restarts.
     const into = placed && !opts.bare && !opts.stillCamera ? this.composed(i) : undefined;
     let from: DrawState | undefined;
-    if (placed && into && t < placed.start + into.duration + (into.type === 'match' ? MATCH_TAIL : 0)) {
+    if (placed && into && t < placed.start + into.duration + into.tail) {
       const prev = this.steps[i - 1];
       from = this.outgoing.get(prev);
       if (!from) {
@@ -362,7 +366,6 @@ export class Timeline {
         from.caption = undefined;
         this.outgoing.set(prev, from);
       }
-      if (from.scene && into.type !== 'match') from = { ...from, scene: { ...from.scene, age: t - prev.start } };
     }
     const fullFrame = (p?: Placed) => !!p && !!(p.step.card || p.step.scene);
     // Behind a card or scene the browser shows whatever it was left on (a blank tab, the last page
@@ -460,9 +463,9 @@ export class Timeline {
       const prev = this.steps[i - 1];
       s.transition = {
         key: `${prev.step.id}>${placed.step.id}`, type: into.type, dir: into.dir, p: Math.max(0, (t - placed.start) / into.duration), from,
-        tail: into.type === 'match' ? MATCH_TAIL / into.duration : undefined,
-        frozen: !from.scene || into.type === 'match',
-        match: into.type === 'match' ? { from: into.from!, to: into.to!, toScene: this.sceneState(placed, into.duration, 1) } : undefined,
+        tail: into.type === 'match' ? into.tail / into.duration : undefined,
+        // The landing box is where the element settles (7.5/8 of the step, as the checks use), not mid-entrance.
+        match: into.type === 'match' ? { from: into.from!, to: into.to!, toScene: this.sceneState(placed, ((placed.end - placed.start) * 7.5) / 8, 1) } : undefined,
       };
     }
     return s;

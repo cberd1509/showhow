@@ -45,7 +45,8 @@
   #caption { z-index: 6; }
   #charframe { z-index: 5; position: absolute; inset: 0; width: 1920px; height: 1080px; border: 0; opacity: 0; background: transparent; pointer-events: none; }
   #scene, #scene2 { z-index: 4; position: absolute; inset: 0; width: 1920px; height: 1080px; border: 0; opacity: 0; background: transparent; pointer-events: none; }
-  /* Transitions: #layer is everything a step draws; the outgoing step is a picture (#tout) beside or over it. */
+  /* Transitions: #layer is everything a step draws; the outgoing step is a picture (#tout) beside or over it.
+     The corner character is outside #layer: one character across both steps stays still above them. */
   #layer { position: absolute; inset: 0; }
   #tout { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 10; display: none; transform-origin: 50% 50%; }
   #wipe { position: absolute; z-index: 11; display: none; }
@@ -129,8 +130,8 @@
   </div>
   <iframe id="scene" scrolling="no"></iframe>
   <iframe id="scene2" scrolling="no"></iframe>
-  <iframe id="charframe" scrolling="no"></iframe>
  </div>
+  <iframe id="charframe" scrolling="no"></iframe>
   <img id="tout">
   <div id="wipe"></div>
   <div id="morph"><div class="a"></div><div class="b"></div><div class="shot"></div></div>
@@ -1257,6 +1258,7 @@
     const layer = $('layer'), tout = $('tout'), wipe = $('wipe'), morph = $('morph');
     layer.style.transform = layer.style.opacity = layer.style.clipPath = '';
     tout.style.display = wipe.style.display = morph.style.display = 'none';
+    $('charframe').style.zIndex = tr ? '13' : '';
     window.hideMatch(null, false, false);
     if (!tr) return;
     await load(tout, tr.image);
@@ -1379,7 +1381,7 @@
 
     // A scene sits on the card's aurora: draw that bare, then the scene over it.
     drawCard(s.card || (s.scene && { style: 'scene', title: '', alpha: s.scene.alpha, age: s.scene.age, backdrop: s.scene.backdrop }), s.t ?? 0);
-    // A transition's outgoing scene draws in a frame of its own, so neither scene is rebuilt every frame.
+    // `alt`: a match's landing scene, measured settled in a frame of its own so the live one starts clean.
     await drawScene(s.alt ? undefined : s.scene, $('scene'));
     await drawScene(s.alt ? s.scene : undefined, $('scene2'));
     await drawTransition(s.transition);

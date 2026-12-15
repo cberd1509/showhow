@@ -282,8 +282,8 @@ Use it as a **host**, not a decoration: the intro, a key moment, the close. **At
 
 ### Transitions
 
-Left alone, steps dissolve over page loads and onto or off cards and scenes, and cut from one scene to the next. A step's `transition:` sets how it comes in from the step before: `transition: push`, or `transition: { type: push, dir: up, duration: 0.6 }` (seconds, from the step's start).
-- `match` for continuity, between two scenes: `{ type: match, from: ".node.core", to: "#world > .nw:nth-of-type(2) > .node" }` flies the `from` element of the scene before (as it is left) onto the `to` element of this one, while the scenes cross; the landing element stays hidden until the box arrives. Pick selectors with `showhow scene` and the scene's DOM.
+Left alone, steps dissolve over page loads and onto or off cards and scenes, and cut from one scene to the next. A step's `transition:` sets how it comes in from the step before: `transition: push`, or `transition: { type: push, dir: up, duration: 0.6 }` (seconds, from the step's start; a step shorter than that shortens it). The step before is held as a still picture while it goes.
+- `match` for continuity, between two scenes: `{ type: match, from: ".node.core", to: "#world > .nw:nth-of-type(2) > .node" }` flies the `from` element of the scene before (as it is left) onto the `to` element of this one, while the scenes cross; the landing element stays hidden until the box arrives. The box lands where `to` sits once the scene has settled (late in the step), so `to` should hold still in place by then and not move away after its entrance. Pick selectors with `showhow scene` and the scene's DOM.
 - `push` for sequence (the next thing in a row): both frames slide together, the old one out ahead. `dir` is the way they travel: `left` (default), `right`, `up`, `down`.
 - `wipe` for a chapter change: an accent panel sweeps across and the next step comes out behind it. `dir` is the panel's way (default `right`).
 - `zoom` for going a level deeper: the old frame swells and fades, the new one settles up from 0.94.
