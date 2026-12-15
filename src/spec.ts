@@ -149,6 +149,57 @@ export interface Step {
   zoom?: number;
   /** This card's or scene's backdrop, instead of theme.backdrop. */
   backdrop?: Backdrop;
+  /**
+   * How this step comes in from the one before: a type (`push`) or `{ type, dir, duration }`. Left out,
+   * the old behaviour (a dissolve over page loads and onto or off cards and scenes, a cut between two).
+   * `match` (two scenes) flies the `from` element of the scene before onto this scene's `to` element.
+   */
+  transition?: TransitionType | Transition;
+}
+
+export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom' | 'wipe' | 'match';
+export type TransitionDir = 'left' | 'right' | 'up' | 'down';
+
+export interface Transition {
+  type: TransitionType;
+  /** `push`: the way both frames travel (default left: the next comes in from the right). `wipe`: the panel's way (default right). */
+  dir?: TransitionDir;
+  /** Seconds (default 0.5; wipe 0.7, match 0.6), from this step's start. */
+  duration?: number;
+  /** `match`: a CSS selector in the previous scene, and one in this scene. */
+  from?: string;
+  to?: string;
+}
+
+export const TRANSITION_SECONDS: Record<TransitionType, number> = { cut: 0, fade: 0.5, push: 0.5, zoom: 0.5, wipe: 0.7, match: 0.6 };
+
+/** A step's transition in object form (validated by loadSpec), or undefined when it sets none. */
+export function transitionOf(step: Step): Transition | undefined {
+  const t = step.transition;
+  return typeof t === 'string' ? { type: t } : t;
+}
+
+/** Throws on a transition the renderer cannot draw, naming the step and what is wrong. */
+function checkTransition(step: Step, prev: Step | undefined, file: string) {
+  if (step.transition === undefined) return;
+  const where = `${file}: step "${step.id}" transition`;
+  const types = Object.keys(TRANSITION_SECONDS);
+  const t = transitionOf(step);
+  if (!t || typeof t !== 'object' || Array.isArray(t)) throw new Error(`${where}: give a type (${types.join(', ')}) or { type, dir, duration }`);
+  const unknown = Object.keys(t).filter((k) => !['type', 'dir', 'duration', 'from', 'to'].includes(k));
+  if (unknown.length) throw new Error(`${where}: unknown ${unknown.map((k) => `"${k}"`).join(', ')} (it takes type, dir, duration, and for match from and to)`);
+  if (!types.includes(t.type)) throw new Error(`${where}: unknown type "${t.type}" (one of ${types.join(', ')})`);
+  if (t.dir !== undefined) {
+    if (t.type !== 'push' && t.type !== 'wipe') throw new Error(`${where}: dir is for push and wipe, not ${t.type}`);
+    if (!['left', 'right', 'up', 'down'].includes(t.dir)) throw new Error(`${where}: dir "${t.dir}" is not left, right, up or down`);
+  }
+  if (t.duration !== undefined && (typeof t.duration !== 'number' || !(t.duration > 0) || t.duration > 3)) throw new Error(`${where}: duration must be seconds, above 0 and at most 3 (got ${JSON.stringify(t.duration)})`);
+  if (t.type === 'cut' && t.duration !== undefined) throw new Error(`${where}: a cut has no duration`);
+  if (t.type === 'match') {
+    for (const k of ['from', 'to'] as const) if (typeof t[k] !== 'string' || !t[k]!.trim()) throw new Error(`${where}: match needs ${k}, a CSS selector in the ${k === 'from' ? 'previous' : "step's own"} scene`);
+    if (!step.scene || !prev?.scene) throw new Error(`${where}: match flies an element from one scene to the next, so "${step.id}" and the step before it${prev ? ` ("${prev.id}")` : ''} must both be scenes`);
+  } else if (t.from !== undefined || t.to !== undefined) throw new Error(`${where}: from and to are for match, not ${t.type}`);
+  if (!prev && t.type !== 'cut' && t.type !== 'fade') throw new Error(`${where}: the first step has nothing to come in from`);
 }
 
 export interface Spec {
@@ -250,6 +301,7 @@ export function loadSpec(file: string): { spec: Spec; dir: string } {
   // An image that names no step would silently leave the card or poster without its picture.
   const images = [...spec.steps.map((s) => s.card?.image), spec.poster?.image].filter((x): x is string => typeof x === 'string');
   for (const image of images) if (!ids.has(image)) throw new Error(`${file}: image "${image}" is not a step id`);
+  spec.steps.forEach((s, i) => checkTransition(s, spec.steps[i - 1], file));
   spec.viewport ??= GEOMETRY[spec.format ?? 'landscape'].viewport;
   if (spec.format === 'vertical' && spec.viewport.width > spec.viewport.height && spec.steps.some((s) => s.do?.length && !s.card && !s.scene))
     console.warn(`${file}: a vertical video recorded at a landscape viewport (${spec.viewport.width}×${spec.viewport.height}) shows a cropped slice of each page; leave \`viewport\` out (it records at ${GEOMETRY.vertical.viewport.width}×${GEOMETRY.vertical.viewport.height}) or set a portrait one`);
