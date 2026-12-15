@@ -7,7 +7,7 @@ import { outputDir, outputName } from './paths.ts';
 import { GEOMETRY } from './format.ts';
 import { checkScene, openStage, stageDrawer, stageIssues, type StageIssues } from './stage.ts';
 import { plainSay, readLines } from './voice.ts';
-import { Timeline, captionsOf, hasCornerCharacter } from './timeline.ts';
+import { Timeline, captionsOf, type Placed } from './timeline.ts';
 import type { Capture } from './record.ts';
 
 const FPS = 30;
@@ -45,16 +45,23 @@ export async function render(file: string, opts: { compress?: boolean } = {}) {
     for (const n = Math.round(t * FPS); camFrame <= n; camFrame++) camState = cams.state(camFrame / FPS);
     return camState;
   };
+  // The corner character standing in its corner at t (not mid-entrance or mid-exit), for the checks.
+  const atRest = (p: Placed, t: number) => {
+    const c = still.characterState(still.steps[tl.steps.indexOf(p)], t);
+    return { ...c, age: Math.min(Math.max(c.age, 1.4), Math.max(1.4, c.duration - 1.3)), alpha: 1 };
+  };
   const rest = { camera: { scale: 1, cx: cap.viewport.width / 2, cy: cap.viewport.height / 2 }, t: 4 };
   const layouts: [string, object][] = [
     ...tl.steps.filter((p) => p.step.card).map((p): [string, object] => [`card "${p.step.id}"`, { ...rest, card: still.cardState(p, 12, 1) }]),
     ...tl.steps.filter((p) => p.n).map((p): [string, object] => [`step "${p.step.id}"`, { ...rest, chip: { n: p.n, title: p.step.title, alpha: 1 } }]),
     // The corner character with its step's ring, settled, under the camera the video really has then
     // (the camera is a spring: a timeline of its own is stepped frame by frame, as the render does).
-    ...tl.steps.filter(hasCornerCharacter).map((p): [string, object] => {
+    ...tl.steps.filter((p) => tl.hasCharacter(p) && !p.step.card && !p.step.scene).map((p): [string, object] => {
       const st = cameraAt(Math.max(p.start, p.end - 0.4));
       return [`character on "${p.step.id}"`, { ...rest, camera: st.camera, ring: st.ring, character: st.character }];
     }),
+    // A host over a card: off its text and its screenshot.
+    ...tl.steps.filter((p) => p.step.card && tl.hasCharacter(p)).map((p): [string, object] => [`character on card "${p.step.id}"`, { ...rest, card: still.cardState(p, 12, 1), character: atRest(p, p.end - 0.4) }]),
     ['poster', { ...rest, card: poster }],
   ];
   const problems: string[] = [];
@@ -67,7 +74,10 @@ export async function render(file: string, opts: { compress?: boolean } = {}) {
   const scenes = tl.steps.filter((p) => p.step.scene);
   for (const p of scenes) {
     const len = p.end - p.start;
-    report(`scene "${p.step.id}"`, await checkScene(page, (t) => ({ ...rest, scene: still.sceneState(p, t, 1) }), len, spec.style, { safe: geo.safe, settled: Math.max(0, len - 0.2) }));
+    const settled = Math.max(0, len - 0.2);
+    // A host over the scene is checked with it settled; its motion would hide a frozen scene, so not before.
+    const host = tl.hasCharacter(p) ? { character: atRest(p, p.start + settled) } : {};
+    report(`scene "${p.step.id}"`, await checkScene(page, (t) => ({ ...rest, scene: still.sceneState(p, t, 1) }), len, spec.style, { safe: geo.safe, settled, extra: host }));
   }
   if (problems.length) {
     await browser.close();

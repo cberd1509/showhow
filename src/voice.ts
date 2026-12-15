@@ -19,6 +19,7 @@ export interface Line {
 }
 
 const ELEVEN_DEFAULT_VOICE = 'XrExE9yKIg1WjnnlVkGX'; // Matilda: clear, informative
+const SAY_DEFAULT_VOICE = 'Samantha'; // macOS say
 // Eleven v3: the most natural, expressive model (and it reads audio tags like [laughs], [whispers]).
 const ELEVEN_DEFAULT_MODEL = 'eleven_v3';
 
@@ -96,7 +97,7 @@ export async function voice(file: string): Promise<Line[]> {
 /** Who says a step: its own `voice` over the spec's, with the defaults filled in. */
 type Speaker = Omit<Voice, 'provider' | 'pronounce'> & { provider: NonNullable<Voice['provider']>; pronounce: [string, string][] };
 
-function speakerOf(base: Voice | undefined, step: Step): Speaker {
+export function speakerOf(base: Voice | undefined, step: Step): Speaker {
   // A step on another provider than the spec's takes none of its voice, model or settings: they name
   // another provider's things. Pace, language and pronunciations still carry over.
   const other = !!step.voice?.provider && step.voice.provider !== (base?.provider ?? 'elevenlabs');
@@ -107,6 +108,11 @@ function speakerOf(base: Voice | undefined, step: Step): Speaker {
   // The model actually used, in the cache key: a new default re-voices instead of reusing old audio.
   const model = provider === 'elevenlabs' ? v.model ?? ELEVEN_DEFAULT_MODEL : undefined;
   return { ...v, provider, model, pronounce: Object.entries({ ...base?.pronounce, ...step.voice?.pronounce }) };
+}
+
+/** The voice a speaker gets when it names none (Deepgram has no default: it must name one). */
+export function defaultVoice(provider: Speaker['provider']): string | undefined {
+  return provider === 'elevenlabs' ? ELEVEN_DEFAULT_VOICE : provider === 'say' ? SAY_DEFAULT_VOICE : undefined;
 }
 
 /** The line played faster or slower, pitch kept, its word timings with it. The original audio stays cached. */
@@ -163,7 +169,7 @@ async function eleven({ voice = ELEVEN_DEFAULT_VOICE, model, language, settings 
 }
 
 /** macOS fallback: no timings come back, so words are spread by length. */
-function say({ voice = 'Samantha' }: Speaker, step: string, text: string, base: string): Line {
+function say({ voice = SAY_DEFAULT_VOICE }: Speaker, step: string, text: string, base: string): Line {
   const aiff = `${base}.aiff`;
   const out = `${base}.wav`;
   execFileSync('say', ['-v', voice, '-o', aiff, text]);

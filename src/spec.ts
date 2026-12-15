@@ -110,6 +110,8 @@ export interface Step {
    * captions, speaking the narration. It points at each of the step's highlights as it lands (its `sync`
    * word), then looks back at the viewer; `point: false` keeps it still. Consecutive steps with a
    * character share one: it drops in when the run starts and waves and hops out when it ends.
+   * Under the spec's `host`, every step has it already: here `mood` and `point` tune it for this step,
+   * and `corner` moves it (a new run).
    */
   character?: { corner?: 'br' | 'bl'; point?: boolean; mood?: CharacterLook['mood'] };
   card?: {
@@ -157,6 +159,12 @@ export interface Step {
   transition?: TransitionType | Transition;
 }
 
+export interface Host {
+  corner?: 'br' | 'bl';
+  except?: string[];
+  point?: boolean;
+}
+
 export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom' | 'wipe' | 'match';
 export type TransitionDir = 'left' | 'right' | 'up' | 'down';
 
@@ -200,6 +208,22 @@ function checkTransition(step: Step, prev: Step | undefined, file: string) {
     if (!step.scene || !prev?.scene) throw new Error(`${where}: match flies an element from one scene to the next, so "${step.id}" and the step before it${prev ? ` ("${prev.id}")` : ''} must both be scenes`);
   } else if (t.from !== undefined || t.to !== undefined) throw new Error(`${where}: from and to are for match, not ${t.type}`);
   if (!prev && t.type !== 'cut' && t.type !== 'fade') throw new Error(`${where}: the first step has nothing to come in from`);
+}
+
+/** Throws on a `host` that cannot be drawn: no mascot to host with, an unknown key, corner or step. */
+function checkHost(spec: Spec, ids: Set<string>, file: string) {
+  const h = spec.host;
+  if (h === undefined) return;
+  const where = `${file}: host`;
+  if (!h || typeof h !== 'object' || Array.isArray(h)) throw new Error(`${where}: give { corner, except, point } (or leave host out)`);
+  if (!spec.theme?.character) throw new Error(`${where}: the host is the video's mascot: set theme.character first (preview it with \`showhow character\`)`);
+  const unknown = Object.keys(h).filter((k) => !['corner', 'except', 'point'].includes(k));
+  if (unknown.length) throw new Error(`${where}: unknown ${unknown.map((k) => `"${k}"`).join(', ')} (it takes corner, except and point)`);
+  if (h.corner !== undefined && h.corner !== 'br' && h.corner !== 'bl') throw new Error(`${where}: corner "${h.corner}" is not br or bl`);
+  if (h.point !== undefined && typeof h.point !== 'boolean') throw new Error(`${where}: point is true or false`);
+  if (h.except !== undefined && (!Array.isArray(h.except) || h.except.some((x) => typeof x !== 'string'))) throw new Error(`${where}: except is a list of step ids`);
+  const missing = (h.except ?? []).filter((x) => !ids.has(x));
+  if (missing.length) throw new Error(`${where}: except names no step ${missing.map((x) => `"${x}"`).join(', ')}`);
 }
 
 export interface Spec {
@@ -260,6 +284,17 @@ export interface Spec {
      */
     character?: CharacterLook;
   };
+  /**
+   * The mascot (theme.character) as the video's narrator: in its corner on every step, recorded, scene
+   * and card alike, one character from the start to the end that never hops out between steps. It
+   * speaks the narrator's lines (a step with its own `voice` is someone else talking: it listens),
+   * points at highlights on recorded steps and idles over scenes. `except` lists steps it leaves for
+   * (another character or a real person in focus, a scene showing the mascot large); scenes that draw
+   * the character themselves (`showhow:character`, or an html, react or hyperframes scene whose file, or
+   * a local script or module it loads, calls `character(`) are left out on their own; any other way of
+   * drawing it needs `except`. `corner` defaults to br, `point: false` keeps it from pointing anywhere.
+   */
+  host?: Host;
   privacy?: { blur?: string[] };
   mock?: {
     text?: { find: string; replace: string }[];
@@ -302,6 +337,7 @@ export function loadSpec(file: string): { spec: Spec; dir: string } {
   const images = [...spec.steps.map((s) => s.card?.image), spec.poster?.image].filter((x): x is string => typeof x === 'string');
   for (const image of images) if (!ids.has(image)) throw new Error(`${file}: image "${image}" is not a step id`);
   spec.steps.forEach((s, i) => checkTransition(s, spec.steps[i - 1], file));
+  checkHost(spec, ids, file);
   spec.viewport ??= GEOMETRY[spec.format ?? 'landscape'].viewport;
   if (spec.format === 'vertical' && spec.viewport.width > spec.viewport.height && spec.steps.some((s) => s.do?.length && !s.card && !s.scene))
     console.warn(`${file}: a vertical video recorded at a landscape viewport (${spec.viewport.width}×${spec.viewport.height}) shows a cropped slice of each page; leave \`viewport\` out (it records at ${GEOMETRY.vertical.viewport.width}×${GEOMETRY.vertical.viewport.height}) or set a portrait one`);

@@ -56,11 +56,11 @@ export async function stageIssues(page: Page, state: object): Promise<StageIssue
 /**
  * A scene's checks: where it holds still inside the safe area for longer than the style allows
  * (`motion`), then the stage's checks on it settled, at scene time `settled` (7.5/8 of the way by
- * default). `state(t)` is the stage state at scene time t.
+ * default), with `extra` (a host character) drawn over it. `state(t)` is the stage state at scene time t.
  */
-export async function checkScene(page: Page, state: (t: number) => object, duration: number, style: string | undefined, opts: { safe: Geometry['safe']; settled?: number }): Promise<StageIssues> {
+export async function checkScene(page: Page, state: (t: number) => object, duration: number, style: string | undefined, opts: { safe: Geometry['safe']; settled?: number; extra?: object }): Promise<StageIssues> {
   const motion = describeHolds(await staticHolds(page, state, duration, holdLimit(style), opts.safe));
-  const issues = await stageIssues(page, state(opts.settled ?? (duration * 7.5) / 8));
+  const issues = await stageIssues(page, { ...state(opts.settled ?? (duration * 7.5) / 8), ...opts.extra });
   issues.warnings.motion = motion;
   return issues;
 }

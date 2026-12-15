@@ -6,7 +6,7 @@ import { GEOMETRY } from './format.ts';
 import { blockPage, reactPage } from './bundle.ts';
 import type { Capture } from './record.ts';
 import type { Box, Event } from './runner.ts';
-import type { Line } from './voice.ts';
+import { defaultVoice, speakerOf, type Line } from './voice.ts';
 
 /**
  * Maps the recording onto the video. Capture time is the wall clock of the
@@ -41,8 +41,11 @@ export interface DrawState {
   caption?: string;
   card?: CardState;
   scene?: { src: string; age: number; duration: number; alpha: number; data?: unknown; words: { word: string; start: number; end: number }[]; base: string; key?: string; backdrop?: StageBackdrop };
-  /** The corner character on recorded steps: one per run of steps that ask for it. */
-  character?: { key: string; age: number; alpha: number; corner: 'br' | 'bl'; duration: number; moods: { t: number; mood: string }[]; words: { word: string; start: number; end: number }[]; points: { t: number; dur: number }[] };
+  /**
+   * The corner character: one per run of steps that have it (recorded steps that ask for it, or under
+   * the spec's `host` every step but the exceptions). `listens`: while another voice speaks, run time.
+   */
+  character?: { key: string; age: number; alpha: number; corner: 'br' | 'bl'; duration: number; moods: { t: number; mood: string }[]; words: { word: string; start: number; end: number }[]; points: { t: number; dur: number }[]; listens: { t: number; dur: number }[] };
   /** Output time, for anything that just flows (the aurora). */
   t?: number;
   /**
@@ -456,7 +459,7 @@ export class Timeline {
         s.card = this.cardState(placed, t - placed.start, Math.max(0, Math.min(1, alpha)));
       }
     }
-    if (hasCornerCharacter(placed)) s.character = this.characterState(placed, t);
+    if (this.hasCharacter(placed)) s.character = this.characterState(placed, t);
     s.caption = this.captions.find((g) => t >= g.t0 && t < g.t1)?.text;
     s.t = t;
     if (placed && into && from) {
@@ -471,7 +474,65 @@ export class Timeline {
     return s;
   }
 
-  /** The corner character: its run of steps (consecutive recorded steps with `character`), timed from the run's start. */
+  /**
+   * The corner character on a step: its corner, whether it points there, or undefined where it is not
+   * drawn. Without a `host`, recorded steps that ask for it; with one, every step but the exceptions
+   * and the scenes that draw the character themselves.
+   */
+  cornerOf(p?: Placed): { corner: 'br' | 'bl'; point: boolean } | undefined {
+    if (!p) return undefined;
+    const own = p.step.character;
+    const host = this.spec.host;
+    if (!host) return hasCornerCharacter(p) ? { corner: own!.corner ?? 'br', point: own!.point !== false } : undefined;
+    if (host.except?.includes(p.step.id) || this.drawsCharacter(p.step)) return undefined;
+    const recorded = !p.step.card && !p.step.scene;
+    return { corner: own?.corner ?? host.corner ?? 'br', point: recorded && host.point !== false && own?.point !== false };
+  }
+
+  hasCharacter(p?: Placed): p is Placed {
+    return !!this.cornerOf(p);
+  }
+
+  /**
+   * A scene that draws the mascot itself (the character scene, or a page, React component or HyperFrames
+   * block calling `character(`, as kit.character or an imported one): no corner one over it. Its own
+   * file is read, and the local scripts and modules it loads one level down. A scene that draws it some
+   * other way is left out with host.except.
+   */
+  private drawsOwn = new Map<string, boolean>();
+  private drawsCharacter(step: Step): boolean {
+    const sc = step.scene;
+    const src = sc?.html ?? sc?.react ?? sc?.hyperframes;
+    if (!src) return false;
+    if (src.startsWith('showhow:')) return src === 'showhow:character';
+    let hit = this.drawsOwn.get(src);
+    if (hit === undefined) {
+      const file = path.resolve(this.specDir, src);
+      const read = (f: string) => {
+        try {
+          return readFileSync(f, 'utf8');
+        } catch {
+          return '';
+        }
+      };
+      const calls = (text: string) => /\bcharacter\s*\(/.test(text);
+      const text = read(file);
+      // <script src="x.js"> and relative imports: the files a scene's drawing usually lives in.
+      const refs = [...text.matchAll(/(?:\bsrc\s*=\s*|\bfrom\s+|\bimport\s*\(?\s*)["'](\.{0,2}\/?[^"':?#]+\.(?:m?js|jsx|tsx?))["']/g)].map((m) => m[1]);
+      hit = calls(text) || refs.some((r) => calls(read(path.resolve(path.dirname(file), r))));
+      this.drawsOwn.set(src, hit);
+    }
+    return hit;
+  }
+
+  /** A step spoken by someone other than the narrator: its own voice, differing from the spec's once defaults are filled in. */
+  private otherVoice(step: Step): boolean {
+    if (!step.voice) return false;
+    const a = speakerOf(this.spec.voice, step), b = speakerOf(this.spec.voice, { ...step, voice: undefined });
+    return a.provider !== b.provider || (a.voice ?? defaultVoice(a.provider)) !== (b.voice ?? defaultVoice(b.provider));
+  }
+
+  /** The corner character: its run of steps (consecutive steps that have it, in one corner), timed from the run's start. */
   characterState(placed: Placed, t: number): NonNullable<DrawState['character']> {
     const { first, last, ...run } = this.characterRun(placed);
     // It enters and exits on its own (a drop in, a wave and a hop out): no fade.
@@ -483,20 +544,27 @@ export class Timeline {
     const cached = this.runs.get(placed);
     if (cached) return cached;
     const i = this.steps.indexOf(placed);
-    const corner = placed.step.character!.corner ?? 'br';
+    const corner = this.cornerOf(placed)!.corner;
     // A run is one overlay, built once: a step that moves the character to the other corner starts a new one.
-    const has = (p?: Placed) => hasCornerCharacter(p) && (p.step.character!.corner ?? 'br') === corner;
+    const has = (p?: Placed) => this.cornerOf(p)?.corner === corner;
     let a = i, b = i;
     while (has(this.steps[a - 1])) a--;
     while (has(this.steps[b + 1])) b++;
     const run = this.steps.slice(a, b + 1), first = run[0], last = run.at(-1)!;
-    const words = run.flatMap((p) => (this.lines.get(p.step.id)?.words ?? []).map((w) => ({ ...w, start: w.start + p.start - first.start, end: w.end + p.start - first.start })));
+    // A host speaks only the narrator's lines; while another voice talks it listens, turned toward the content.
+    const other = (p: Placed) => !!this.spec.host && this.otherVoice(p.step);
+    const shift = (p: Placed) => (this.lines.get(p.step.id)?.words ?? []).map((w) => ({ ...w, start: w.start + p.start - first.start, end: w.end + p.start - first.start }));
+    const words = run.filter((p) => !other(p)).flatMap(shift);
+    const listens = run.filter(other).flatMap((p) => {
+      const ws = shift(p);
+      return ws.length ? [{ t: ws[0].start, dur: ws.at(-1)!.end - ws[0].start + 0.3 }] : [];
+    });
     // A point as each highlight lands (its cue), as run time, held until the next one or ~2 s.
-    const cues = run.filter((p) => p.step.character?.point !== false).flatMap((p) => this.highlightCues(p).map((q) => this.out(q.t) - first.start));
+    const cues = run.filter((p) => this.cornerOf(p)!.point).flatMap((p) => this.highlightCues(p).map((q) => this.out(q.t) - first.start));
     const points = cues.map((t, k) => ({ t, dur: Math.min(1.9, (cues[k + 1] ?? Infinity) - t - 0.1) })).filter((p) => p.dur > 0.8);
     // Each step's mood from when it starts, as run time: the overlay blends into it.
     const moods = run.flatMap((p) => (p.step.character?.mood ? [{ t: p.start - first.start, mood: p.step.character.mood }] : []));
-    const out = { key: `${first.step.id}:${corner}`, corner, duration: last.end - first.start, moods, words, points, first, last };
+    const out = { key: `${first.step.id}:${corner}`, corner, duration: last.end - first.start, moods, words, points, listens, first, last };
     for (const p of run) this.runs.set(p, out);
     return out;
   }
@@ -632,7 +700,7 @@ const smooth = (k: number) => {
 };
 const easeInOut = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
 /** A recorded step with the corner character (cards and scenes are full frame: no corner). */
-export const hasCornerCharacter = (p?: Placed): p is Placed => !!p && !!p.step.character && !p.step.card && !p.step.scene;
+const hasCornerCharacter = (p?: Placed): p is Placed => !!p && !!p.step.character && !p.step.card && !p.step.scene;
 
 const fadeInOut = (t: number, a: number, b: number, d: number) => Math.max(0, Math.min(smooth((t - a) / d), smooth((b - t) / d)));
 

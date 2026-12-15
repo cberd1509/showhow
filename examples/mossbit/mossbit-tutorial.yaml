@@ -18,13 +18,18 @@ theme:
   palette: ["#ffd166", "#e07a5f", "#7ccf5a", "#2f6b3f", "#7cc6e8"]
   fonts: brand/fonts.css
   backdrop: { shader: brand/dappled.frag }
+  # The tutorial's host, in the brand's colours: preview it with `showhow character`.
+  character: { name: Sprout, body: blob, eyes: oval, brows: true, accessory: sprout, arms: true, feet: true }
+# Sprout narrates the whole tutorial from a bottom corner. It steps aside for the scan, where Fernando
+# himself (on the phone) has the stage, and comes back in the other corner: the care log fills the
+# bottom right.
+host: { corner: br, except: [scan] }
 steps:
   - id: intro
     card: { kicker: Mossbit tutorial, title: Look after a thirsty plant, highlight: thirsty plant, subtitle: "Find it, water it, and let the office know." }
     say: Here's how to look after a thirsty plant with Mossbit.
 
   - id: signin
-    character: { corner: br }
     title: Open your workspace
     say: Open your workspace. Here, the demo one.
     do:
@@ -34,7 +39,7 @@ steps:
       - waitForUrl: "**/app"
 
   - id: attention
-    character: { corner: br }
+    character: { mood: curious }
     title: Check what needs attention
     say: Today shows who needs help first. Fernando is thirsty, and has been for a while.
     do:
@@ -46,7 +51,7 @@ steps:
         label: thirsty!
 
   - id: plant
-    character: { corner: br }
+    character: { mood: neutral }
     title: See what it needs
     say: Open Fernando to see how he likes it, when he was last watered, and the tag on his pot.
     do:
@@ -68,6 +73,7 @@ steps:
     say: Anyone walking past can scan the tag on his pot. No account needed. Fernando says what he needs.
 
   - id: water
+    character: { corner: bl }
     title: Tap "I watered it"
     scene:
       html: scenes/phone.html
@@ -79,6 +85,7 @@ steps:
       - click: { role: button, name: I watered it }
 
   - id: log
+    character: { corner: bl, mood: happy }
     title: Everyone sees it
     say: Back in Mossbit, Fernando is happy again, and the care log shows who helped.
     do:
@@ -89,5 +96,7 @@ steps:
         sync: helped
 
   - id: outro
+    transition: wipe
+    character: { corner: bl }
     card: { title: That's it, bullets: [Check Today for who needs help, Scan the tag on the pot, "Tap \"I watered it\""] }
     say: Check Today, scan the tag, and tap. Your plants will thank you.

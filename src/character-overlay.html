@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- The corner character over recorded steps (a step's `character:`), drawn by the stage's #charframe.
-     data: { corner: br | bl, duration (the run's length), moods: [{ t, mood }], points: [{ t, dur }] } in run time;
+     data: { corner: br | bl, duration (the run's length), moods: [{ t, mood }], points: [{ t, dur }], listens: [{ t, dur }] } in run time;
      live: { ring } each frame (the highlight ring's centre on screen, or null). -->
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -43,6 +43,11 @@
       if (dur < 0.6) continue;
       c.point(tl, home, t, { dur });
       free = t + dur;
+    }
+    // Someone else speaking (a step with its own voice): it listens, turned toward the content, mouth shut.
+    for (const l of data.listens || []) {
+      const t = Math.max(1.0, l.t), dur = Math.min(l.dur, out.t - 0.2 - t);
+      if (dur >= 0.6) c.do(tl, 'listen', t, { dur });
     }
     // A wave goodbye before the hop, shortened (or left out) to fit after the last point.
     const wave = Math.max(end - 2.3, free);
