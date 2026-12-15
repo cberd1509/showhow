@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <!-- The corner character over recorded steps (a step's `character:`), drawn by the stage's #charframe.
-     data: { corner: br | bl, moods: [{ t, mood }] (run time), points: [run time when a ring appears] }; live: { ring } each frame. -->
+     data: { corner: br | bl, duration (the run's length), moods: [{ t, mood }], points: [{ t, dur }] } in run time;
+     live: { ring } each frame (the highlight ring's centre on screen, or null). -->
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100vw; height: 100vh; overflow: hidden; background: transparent; }
@@ -15,22 +16,26 @@
 <script>
   window.showhowTimeline = ({ data, gsap, kit }) => {
     const W = innerWidth, H = innerHeight, VERT = H > W;
-    // 200 px wide (240 tall), its feet just above the captions line, inside the safe area.
-    const size = VERT ? 220 : 200, ch = size * 1.2;
-    const bottom = (VERT ? 1520 : 890) - 14;
-    const left = data.corner === 'bl' ? (VERT ? 70 : 80) : W - (VERT ? 70 : 80) - size;
+    // The body ~200 px wide (its box is wider: arms, overflow), standing in the bottom corner: feet just above the captions band, inside the safe area.
+    const size = VERT ? 280 : 260, ch = size * 1.2;
+    const feet = (VERT ? 1520 : 890) - 12;
+    const left = data.corner === "bl" ? (VERT ? 50 : 60) : W - (VERT ? 50 : 60) - size;
     const el = document.getElementById('char');
-    Object.assign(el.style, { left: `${left}px`, top: `${bottom - ch}px`, width: `${size}px`, height: `${ch}px` });
+    Object.assign(el.style, { left: `${left}px`, top: `${feet - ch}px`, width: `${size}px`, height: `${ch}px` });
     const tl = gsap.timeline();
-    // Aim at the ring as it is on screen this frame (the camera moves it); before the character draws.
-    const home = { x: W / 2, y: H / 2 };
+    // Point where the ring is on screen this frame (the camera moves it); keep the last aim while it is gone.
     let c;
-    kit.frames.push(() => { const r = kit.ring; c?.aim(r ? r.x : home.x, r ? r.y : home.y); });
+    kit.frames.push(() => { const r = kit.ring; if (r) c.aim(r.x, r.y); });
     c = kit.character(el);
     for (const m of data.moods || []) c.mood(tl, m.mood, m.t);
-    c.enter(tl, 'pop', 0.15);
+    const end = data.duration;
+    // In with a drop at the start of its run of steps; out with a wave and a hop at its end.
+    c.enter(tl, 'drop', 0.05);
     c.say(tl);
-    for (const t of data.points || []) c.point(tl, home, Math.max(0.4, t), { dur: 2.2 });
+    // Pointing only as a highlight lands, at it (eyes too), then back to the viewer.
+    const mid = { x: W / 2, y: H / 2 };
+    for (const p of data.points || []) if (p.t > 1.0 && p.t < end - 2.4) c.point(tl, mid, p.t, { dur: p.dur });
+    if (end > 4) { c.do(tl, 'wave', end - 2.3, { dur: 1.2 }); c.exit(tl, 'hop', end - 1.1); }
     return tl;
   };
 </script>

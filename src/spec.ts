@@ -100,8 +100,9 @@ export interface Step {
   /** A full-screen card instead of the app (intro, outro, steps not recorded). */
   /**
    * On a recorded step: the video's character (theme.character) small in a screen corner, above the
-   * captions, speaking the narration; `point` turns it toward the step's highlight ring when it appears.
-   * Consecutive steps with a character share one (it enters once).
+   * captions, speaking the narration. It points at each of the step's highlights as it lands (its `sync`
+   * word), then looks back at the viewer; `point: false` keeps it still. Consecutive steps with a
+   * character share one: it drops in when the run starts and waves and hops out when it ends.
    */
   character?: { corner?: 'br' | 'bl'; point?: boolean; mood?: CharacterLook['mood'] };
   card?: {

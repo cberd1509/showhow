@@ -11,7 +11,7 @@ export type Event =
   | { type: 'step-start' | 'step-end'; step: string; t: number }
   | { type: 'move'; from: Pt; to: Pt; t0: number; t1: number }
   | { type: 'click'; at: Pt; t: number }
-  | { type: 'target'; step: string; kind: string; box: Box; t: number; label?: string }
+  | { type: 'target'; step: string; kind: string; box: Box; t: number; label?: string; /** The step's nth highlight. */ n?: number }
   | { type: 'type'; t0: number; t1: number }
   | { type: 'page'; url: string; t: number }
   | { type: 'cut'; t0: number; t1: number }
@@ -54,7 +54,9 @@ export class Runner {
   private frameCount = 0;
   private stopped = false;
   /** A highlighted element, followed until its step ends: layouts shift after we measure. */
-  private tracked?: { loc: Locator; step: string; label?: string; box: Box };
+  private tracked?: { loc: Locator; step: string; label?: string; box: Box; n: number };
+  /** Highlights so far per step, so each ring's events carry which highlight action they belong to. */
+  private highlights = new Map<string, number>();
 
   private context: BrowserContext;
   private spec: Spec;
@@ -229,7 +231,9 @@ export class Runner {
     if (!b) throw new Error(`${step.id}: ${describe(target)} has no box`);
     const box = { x: b.x, y: b.y, w: b.width, h: b.height };
     const label = 'label' in a ? a.label : undefined;
-    if (kind !== 'drag') this.events.push({ type: 'target', step: step.id, kind, box, t: this.now(), label });
+    const n = kind === 'highlight' ? (this.highlights.get(step.id) ?? 0) : undefined;
+    if (n !== undefined) this.highlights.set(step.id, n + 1);
+    if (kind !== 'drag') this.events.push({ type: 'target', step: step.id, kind, box, t: this.now(), label, n });
 
     const at = (p?: Point) => ({ x: box.x + box.w * (p?.x ?? 0.5), y: box.y + box.h * (p?.y ?? 0.5) });
     await this.moveTo(kind === 'drag' ? at((a as { from?: Point }).from) : at());
@@ -243,7 +247,7 @@ export class Runner {
     if (kind === 'drag') await this.drag(a as { drag: Target; from?: Point; to: Point | Target }, at, step);
     if (kind === 'type') await this.type((a as { type: string }).type);
     if (kind === 'highlight') {
-      this.tracked = { loc, step: step.id, label, box };
+      this.tracked = { loc, step: step.id, label, box, n: n! };
       if (this.opts.paced) await sleep(400);
     }
   }
@@ -282,7 +286,7 @@ export class Runner {
     const moved = Math.abs(box.x - tr.box.x) + Math.abs(box.y - tr.box.y) + Math.abs(box.w - tr.box.w) + Math.abs(box.h - tr.box.h);
     if (moved < 1.5) return;
     tr.box = box;
-    this.events.push({ type: 'target', step: tr.step, kind: 'highlight', box, t: this.now(), label: tr.label });
+    this.events.push({ type: 'target', step: tr.step, kind: 'highlight', box, t: this.now(), label: tr.label, n: tr.n });
   }
 
   /** `pattern` is a substring, or a glob when it contains `*`. */

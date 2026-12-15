@@ -408,7 +408,9 @@
       if (g.left < S.left || g.top < S.top || g.right > S.right || g.bottom > S.bottom) issues.push('the corner character leaves the safe area');
       if (g.bottom > CAPTION_TOP) issues.push('the corner character sits where captions go');
       const rg = $('ring');
-      if (Number(rg.style.opacity) > 0.05 && hit(g, rg.getBoundingClientRect())) issues.push('the corner character covers the highlight ring: put it in the other corner (character.corner)');
+      // Its body, not its box (wider for the arms) nor the arm it points with.
+      const body = who.querySelector('.body')?.getBoundingClientRect() ?? g;
+      if (Number(rg.style.opacity) > 0.05 && hit(body, rg.getBoundingClientRect())) issues.push('the corner character covers the highlight ring: put it in the other corner (character.corner)');
     }
     const chip = $('chip');
     if (Number(chip.style.opacity) > 0 && $('title').textContent && hit(chip.getBoundingClientRect(), glyphs($('title')))) issues.push(`step title runs into the video title: ${say(chip)}`);
@@ -1208,7 +1210,7 @@
     // The corner character over recorded footage, pointing at the ring where the camera shows it.
     const ringBox = s.character && s.ring && s.ring.alpha > 0.05 ? ring.getBoundingClientRect() : null;
     await drawScene(s.character && { key: 'character:' + s.character.key, src: new URL('character-overlay.html', location.href).href, base: location.href, age: s.character.age, duration: 3600, alpha: s.character.alpha,
-      data: { corner: s.character.corner, moods: s.character.moods, points: s.character.points }, words: s.character.words,
+      data: { corner: s.character.corner, duration: s.character.duration, moods: s.character.moods, points: s.character.points }, words: s.character.words,
       live: { ring: ringBox && { x: ringBox.left + ringBox.width / 2, y: ringBox.top + ringBox.height / 2, box: ringBox } } }, $('charframe'));
   };
 </script>
