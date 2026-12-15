@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- The corner character over recorded steps (a step's `character:`), drawn by the stage's #charframe.
-     data: { corner: br | bl, mood, points: [run time when a ring appears] }; live: { ring } each frame. -->
+     data: { corner: br | bl, moods: [{ t, mood }] (run time), points: [run time when a ring appears] }; live: { ring } each frame. -->
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100vw; height: 100vh; overflow: hidden; background: transparent; }
@@ -27,7 +27,7 @@
     let c;
     kit.frames.push(() => { const r = kit.ring; c?.aim(r ? r.x : home.x, r ? r.y : home.y); });
     c = kit.character(el);
-    if (data.mood) c.mood(tl, data.mood, 0);
+    for (const m of data.moods || []) c.mood(tl, m.mood, m.t);
     c.enter(tl, 'pop', 0.15);
     c.say(tl);
     for (const t of data.points || []) c.point(tl, home, Math.max(0.4, t), { dur: 2.2 });

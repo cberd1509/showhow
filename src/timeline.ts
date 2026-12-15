@@ -39,7 +39,7 @@ export interface DrawState {
   card?: CardState;
   scene?: { src: string; age: number; duration: number; alpha: number; data?: unknown; words: { word: string; start: number; end: number }[]; base: string; key?: string; backdrop?: StageBackdrop };
   /** The corner character on recorded steps: one per run of steps that ask for it. */
-  character?: { key: string; age: number; alpha: number; corner: 'br' | 'bl'; mood?: string; words: { word: string; start: number; end: number }[]; points: number[] };
+  character?: { key: string; age: number; alpha: number; corner: 'br' | 'bl'; moods: { t: number; mood: string }[]; words: { word: string; start: number; end: number }[]; points: number[] };
   /** Output time, for anything that just flows (the aurora). */
   t?: number;
 }
@@ -388,7 +388,9 @@ export class Timeline {
   /** The corner character: its run of steps (consecutive recorded steps with `character`), timed from the run's start. */
   characterState(placed: Placed, t: number): NonNullable<DrawState['character']> {
     const i = this.steps.indexOf(placed);
-    const has = (p?: Placed) => !!p && !!p.step.character && !p.step.card && !p.step.scene;
+    const corner = placed.step.character!.corner ?? 'br';
+    // A run is one overlay, built once: a step that moves the character to the other corner starts a new one.
+    const has = (p?: Placed) => !!p && !!p.step.character && !p.step.card && !p.step.scene && (p.step.character.corner ?? 'br') === corner;
     let a = i, b = i;
     while (has(this.steps[a - 1])) a--;
     while (has(this.steps[b + 1])) b++;
@@ -400,8 +402,9 @@ export class Timeline {
       return hl ? [this.out(hl.t) - first.start] : [];
     });
     const alpha = Math.max(0, Math.min(1, smooth((t - first.start) / 0.3), smooth((last.end - t) / 0.3)));
-    const c = placed.step.character!;
-    return { key: first.step.id, age: t - first.start, alpha, corner: c.corner ?? 'br', mood: first.step.character?.mood, words, points };
+    // Each step's mood from when it starts, as run time: the overlay blends into it.
+    const moods = run.flatMap((p) => (p.step.character?.mood ? [{ t: p.start - first.start, mood: p.step.character.mood }] : []));
+    return { key: `${first.step.id}:${corner}`, age: t - first.start, alpha, corner, moods, words, points };
   }
 
   sceneState(placed: Placed, age: number, alpha: number): NonNullable<DrawState['scene']> {
