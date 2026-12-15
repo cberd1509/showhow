@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { loadSpec, type Spec } from './spec.ts';
+import { loadSpec, type Step, type Voice } from './spec.ts';
 import { outputDir } from './paths.ts';
 
 export interface Word {
@@ -32,33 +32,34 @@ export async function voice(file: string): Promise<Line[]> {
   const { spec } = loadSpec(file);
   const dir = path.join(outputDir(file), 'voice');
   mkdirSync(dir, { recursive: true });
-  // ElevenLabs unless the spec asks for the macOS voice (a local draft only: it sounds robotic).
-  const provider = spec.voice?.provider ?? 'elevenlabs';
-  // The model actually used, in the cache key: a new default re-voices instead of reusing old audio.
-  const model = provider === 'elevenlabs' ? spec.voice?.model ?? ELEVEN_DEFAULT_MODEL : undefined;
   const spoken = spec.steps.filter((s) => s.say);
 
-  const lines: Line[] = [];
-  const pronounce = Object.entries(spec.voice?.pronounce ?? {});
-  // [audio tags] direct Eleven v3's delivery; any other voice would read them aloud.
-  const speakable = (s: string) => pronounce.reduce((t, [w, sp]) => t.split(w).join(sp), model === 'eleven_v3' ? s.trim() : plainSay(s));
+  const raw: Line[] = [];
   for (const [i, step] of spoken.entries()) {
-    const text = speakable(step.say!);
+    const speaker = speakerOf(spec.voice, step);
+    const { provider, model, pronounce } = speaker;
+    const text = speakable(step, speaker);
+    const tuned = speaker.settings ? [speaker.settings] : [];
     const key = createHash('sha1')
-      .update(JSON.stringify([provider, spec.voice?.voice, model, spec.voice?.language, text]))
+      .update(JSON.stringify([provider, speaker.voice, model, speaker.language, text, ...tuned]))
       .digest('hex')
       .slice(0, 12);
     const base = path.join(dir, `${step.id}-${key}`);
     const meta = `${base}.json`;
     if (existsSync(meta)) {
-      lines.push(JSON.parse(readFileSync(meta, 'utf8')));
+      raw.push(JSON.parse(readFileSync(meta, 'utf8')));
       continue;
     }
     // Shared across specs (a translation's unchanged lines, a vertical cut of the same script): the
     // same line with the same neighbours (they shape the intonation) is the same audio. Paid once.
-    const prev = spoken[i - 1] && speakable(spoken[i - 1].say!);
-    const next = spoken[i + 1] && speakable(spoken[i + 1].say!);
-    const sharedKey = createHash('sha1').update(JSON.stringify([provider, spec.voice?.voice, model, spec.voice?.language, text, prev, next])).digest('hex');
+    // Another speaker's line is not context for this one: it would bend the voice towards a stranger's.
+    const neighbour = (s?: Step) => {
+      const other = s && speakerOf(spec.voice, s);
+      return other && other.voice === speaker.voice ? speakable(s, other) : undefined;
+    };
+    const prev = neighbour(spoken[i - 1]);
+    const next = neighbour(spoken[i + 1]);
+    const sharedKey = createHash('sha1').update(JSON.stringify([provider, speaker.voice, model, speaker.language, text, prev, next, ...tuned])).digest('hex');
     const shared = path.join(VOICE_CACHE, sharedKey);
     if (existsSync(`${shared}.json`)) {
       const cached: Line = JSON.parse(readFileSync(`${shared}.json`, 'utf8'));
@@ -66,26 +67,54 @@ export async function voice(file: string): Promise<Line[]> {
       copyFileSync(cached.file, audio);
       const line = { ...cached, step: step.id, file: audio };
       writeFileSync(meta, JSON.stringify(line, null, 2));
-      lines.push(line);
+      raw.push(line);
       continue;
     }
     console.log(`voice: ${step.id} (${provider})`);
     const line =
       provider === 'elevenlabs'
-        ? await eleven(spec, model!, step.id, text, base, prev, next)
-        : say(spec, step.id, text, base);
+        ? await eleven(speaker, step.id, text, base, prev, next)
+        : say(speaker, step.id, text, base);
     line.words = untag(unpronounce(line.words, pronounce));
     writeFileSync(meta, JSON.stringify(line, null, 2));
     mkdirSync(VOICE_CACHE, { recursive: true });
     const keep = `${shared}${path.extname(line.file)}`;
     copyFileSync(line.file, keep);
     writeFileSync(`${shared}.json`, JSON.stringify({ ...line, file: keep }, null, 2));
-    lines.push(line);
+    raw.push(line);
   }
+  const lines = raw.map((line, i) => paced(line, speakerOf(spec.voice, spoken[i]).speed));
   writeFileSync(path.join(dir, 'lines.json'), JSON.stringify(lines, null, 2));
   const total = lines.reduce((n, l) => n + l.duration, 0);
   console.log(`voice: ${lines.length} lines, ${total.toFixed(1)}s of narration`);
   return lines;
+}
+
+/** Who says a step: its own `voice` over the spec's, with the defaults filled in. */
+type Speaker = Omit<Voice, 'provider' | 'pronounce'> & { provider: NonNullable<Voice['provider']>; pronounce: [string, string][] };
+
+function speakerOf(base: Voice | undefined, step: Step): Speaker {
+  const v = { ...base, ...step.voice };
+  // ElevenLabs unless the spec asks for the macOS voice (a local draft only: it sounds robotic).
+  const provider = v.provider ?? 'elevenlabs';
+  // The model actually used, in the cache key: a new default re-voices instead of reusing old audio.
+  const model = provider === 'elevenlabs' ? v.model ?? ELEVEN_DEFAULT_MODEL : undefined;
+  return { ...v, provider, model, pronounce: Object.entries({ ...base?.pronounce, ...step.voice?.pronounce }) };
+}
+
+/** The line played faster or slower, pitch kept, its word timings with it. The original audio stays cached. */
+function paced(line: Line, speed = 1): Line {
+  if (speed === 1) return line;
+  if (!(speed >= 0.5 && speed <= 2)) throw new Error(`voice speed ${speed}: use 0.5 to 2`);
+  const { dir, name } = path.parse(line.file);
+  const file = path.join(dir, `${name}-x${speed}.wav`);
+  if (!existsSync(file)) execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', line.file, '-af', `atempo=${speed}`, file]);
+  return { ...line, file, duration: probeDuration(file), words: line.words.map((w) => ({ ...w, start: w.start / speed, end: w.end / speed })) };
+}
+
+/** The line as the speaker reads it. [audio tags] direct Eleven v3's delivery; any other voice would read them aloud. */
+function speakable(step: Step, { model, pronounce }: Speaker): string {
+  return pronounce.reduce((t, [w, sp]) => t.split(w).join(sp), model === 'eleven_v3' ? step.say!.trim() : plainSay(step.say!));
 }
 
 export function readLines(file: string): Map<string, Line> {
@@ -95,24 +124,23 @@ export function readLines(file: string): Map<string, Line> {
   return new Map(lines.map((l) => [l.step, l]));
 }
 
-async function eleven(spec: Spec, model: string, step: string, text: string, base: string, prev?: string, next?: string): Promise<Line> {
+async function eleven({ voice = ELEVEN_DEFAULT_VOICE, model, language, settings }: Speaker, step: string, text: string, base: string, prev?: string, next?: string): Promise<Line> {
   const key = process.env.ELEVENLABS_API_KEY;
   if (!key) throw new Error('no ElevenLabs key: run `showhow key` in your own terminal (or `voice: { provider: say }` for a rough local draft)');
-  const voiceId = spec.voice?.voice ?? ELEVEN_DEFAULT_VOICE;
   const v3 = model === 'eleven_v3';
   const res = await fetch(
-    `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}/with-timestamps?output_format=mp3_44100_128`,
+    `https://api.elevenlabs.io/v1/text-to-speech/${voice}/with-timestamps?output_format=mp3_44100_128`,
     {
       method: 'POST',
       headers: { 'xi-api-key': key, 'content-type': 'application/json' },
       body: JSON.stringify({
         text,
         model_id: model,
-        language_code: spec.voice?.language,
+        language_code: language,
         // Neighbouring lines keep the intonation continuous across steps (older models; v3 doesn't take them).
         ...(v3 ? {} : { previous_text: prev, next_text: next }),
         // v3's stability is one of 0 (creative), 0.5 (natural), 1 (robust); the rest are earlier models' knobs.
-        voice_settings: v3 ? { stability: 0.5 } : { stability: 0.5, similarity_boost: 0.75, style: 0.15, use_speaker_boost: true },
+        voice_settings: { ...(v3 ? { stability: 0.5 } : { stability: 0.5, similarity_boost: 0.75, style: 0.15, use_speaker_boost: true }), ...settings },
       }),
     },
   );
@@ -128,10 +156,10 @@ async function eleven(spec: Spec, model: string, step: string, text: string, bas
 }
 
 /** macOS fallback: no timings come back, so words are spread by length. */
-function say(spec: Spec, step: string, text: string, base: string): Line {
+function say({ voice = 'Samantha' }: Speaker, step: string, text: string, base: string): Line {
   const aiff = `${base}.aiff`;
   const out = `${base}.wav`;
-  execFileSync('say', ['-v', spec.voice?.voice ?? 'Samantha', '-o', aiff, text]);
+  execFileSync('say', ['-v', voice, '-o', aiff, text]);
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', aiff, '-ar', '44100', out]);
   const duration = probeDuration(out);
   const tokens = text.split(/\s+/).filter(Boolean);
@@ -145,6 +173,7 @@ function say(spec: Spec, step: string, text: string, base: string): Line {
   });
   return { step, file: out, duration, words };
 }
+
 
 /** Folds spoken runs ("api dot example dot com") back into the written word, keeping its timing. */
 function unpronounce(words: Word[], pronounce: [string, string][]): Word[] {
