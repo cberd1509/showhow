@@ -103,6 +103,20 @@ steps:
           - { label: Docs, value: 14 }
           - { label: Other, value: 10, cue: rest }
         highlight: { label: Tests, cue: Mostly }
+  - id: particles
+    say: Every release starts as a scatter of ideas. Then it comes together as one product.
+    scene:
+      html: "showhow:particles"
+      data: { text: Release ready, cue: together, line: One checklist for every release, lineCue: product }
+  - id: morph
+    say: A small spark today. Tomorrow, a release your whole team can ship.
+    scene:
+      html: "showhow:particles"
+      data:
+        svg: "M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7-6.2-3.7-6.2 3.7 1.6-7L2 9.2l7.1-.6z"
+        cue: spark
+        morphTo: Ship it
+        morphCue: Tomorrow
   - id: hello
     say: That's the whole release. See you next time!
     scene:

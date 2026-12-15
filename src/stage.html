@@ -434,7 +434,9 @@
       // An SVG counts by its drawn shapes, not its (often frame-sized) viewport.
       const drawn = text || ['canvas', 'img', 'video', 'path', 'circle', 'ellipse', 'rect', 'polygon', 'line', 'text'].includes(tag) || !transparent(cs.backgroundColor) || cs.backgroundImage !== 'none';
       if (!drawn) continue;
-      const g = el.getBoundingClientRect();
+      let g = el.getBoundingClientRect();
+      // A canvas that draws into part of itself says where: data-bounds="x y w h" (CSS px, its own box).
+      if (el.dataset.bounds) { const [x, y, w, h] = el.dataset.bounds.split(' ').map(Number); g = { left: g.left + x, top: g.top + y, right: g.left + x + w, bottom: g.top + y + h, width: w, height: h }; }
       if (g.width < 2 || g.height < 2 || g.width * g.height > 0.8 * G.width * G.height) continue;
       l = Math.min(l, Math.max(g.left, 0)); t = Math.min(t, Math.max(g.top, 0)); r = Math.max(r, Math.min(g.right, G.width)); b = Math.max(b, Math.min(g.bottom, G.height));
     }
@@ -1095,6 +1097,14 @@
       return s;
     };
     if (K) Object.assign(k, { stickerIcons: K.ICON_NAMES, stickerMotions: K.MOTION_NAMES });
+    // particles(el, { from, to?, motion, at, color }): a word, SVG path or picture drawn as dots that
+    // assemble from a seeded cloud, morph into `to` or scatter, in the theme's colours; drawn on every
+    // frame. Create it after kit.ready() (fonts); await p.ready before measuring an image's dots.
+    k.particles = (el, opts = {}) => {
+      const p = lib().particles(el, { color: theme.accent, color2: theme.text, ...opts });
+      k.frames.push(p.draw);
+      return p;
+    };
     // Motion helpers, pure functions of time: burst(age, rise, fall) a flash that decays; settle(age,
     // seconds, from, to) a critically damped approach; smooth(a, b, x) a smoothstep.
     for (const name of ['burst', 'settle', 'smooth']) k[name] = (...a) => lib()[name](...a);

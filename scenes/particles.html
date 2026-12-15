@@ -1,0 +1,94 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!--
+  showhow:particles — a wordmark or a logo drawn as a few thousand dots that fly in from a cloud and
+  settle on its cue, with an optional line under it: an opening title, a reveal, a sign-off.
+
+  data:
+    text:     the word (or two lines, split on \n), set in the heading font; a phrase of 2-3 words stacks (always at 9:16)
+    svg:      a logo as an SVG path `d` (with `viewBox: [x, y, w, h]`, default 0 0 24 24), or an .svg file
+    image:    a picture next to the spec (a PNG with transparency is best; else what differs from its corner)
+              one of text | svg | image
+    morphTo:  text (or { svg, viewBox } | { image }) the dots then turn into, on `morphCue`
+    cue:      the narration word the shape lands on (default: it assembles from 0.3 s)
+    line:     a line under the shape, rising on `lineCue` (its last two words in the accent)
+    color:    the dots' colour (default: the theme accent; a share of them in the text colour)
+    count:    number of dots (default 3600)
+  The dots keep a gentle shimmer while they hold; a slow push keeps the frame alive.
+-->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100vw; height: 100vh; overflow: hidden; background: transparent; color: var(--text, #fff); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+  #stage { position: absolute; inset: 0; }
+  #art { position: absolute; inset: 0; }
+  #line { position: absolute; left: 150px; right: 150px; top: 720px; text-align: center; font-family: var(--heading, var(--font)); font-weight: 500; font-size: 60px; line-height: 1.15; letter-spacing: -.02em; }
+  #line em { font-style: normal; color: color-mix(in srgb, var(--accent) 70%, var(--text)); }
+  @media (max-aspect-ratio: 1/1) {
+    #line { left: 80px; right: 80px; top: 1040px; font-size: 64px; }
+  }
+</style>
+</head>
+<body>
+<div id="stage"><div id="art"></div><div id="line"></div></div>
+<script>
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  window.showhowTimeline = async ({ data, at, gsap, kit, theme, duration }) => {
+    const art = document.getElementById('art'), line = document.getElementById('line');
+    if (!data.line) line.remove();
+    else {
+      const ws = data.line.split(' ');
+      line.innerHTML = ws.length > 2 ? `${esc(ws.slice(0, -2).join(' '))} <em>${esc(ws.slice(-2).join(' '))}</em>` : `<em>${esc(data.line)}</em>`;
+    }
+    await kit.ready();
+    const font = getComputedStyle(document.documentElement).getPropertyValue('--heading').trim() || getComputedStyle(document.body).fontFamily;
+    // A phrase stacks a word per line at 9:16, and at 16:9 when it is two or three long-ish words: a
+    // single wide line would sit thin in the frame.
+    const VERT = innerHeight > innerWidth;
+    const words = (s) => {
+      const ws = s.trim().split(/\s+/);
+      return !s.includes('\n') && ws.length > 1 && (VERT || (ws.length <= 3 && s.length > 10)) ? ws.join('\n') : s;
+    };
+    const shape = (d) => {
+      if (typeof d === 'string') return { text: words(d), font, weight: 800 };
+      if (d.text) return { text: words(d.text), font, weight: 800 };
+      if (d.image) return { image: kit.asset(d.image) };
+      if (d.svg) return /\.svg$/i.test(d.svg) ? { image: kit.asset(d.svg) } : { svgPath: d.svg, viewBox: d.viewBox };
+      throw new Error('showhow:particles needs text, svg or image');
+    };
+    const from = shape(data);
+    const to = data.morphTo ? shape(data.morphTo) : undefined;
+    const land = data.cue ? Math.max(1.4, at(data.cue, 1.6)) : 1.9;
+    const dur = 1.8;
+    // The last dots land about at `land`: start the flight so the bulk arrives on the word.
+    const start = Math.max(0.1, land - dur * 0.85);
+    const morphAt = to ? Math.max(start + dur + 0.6, at(data.morphCue || '', start + dur + 1.4) - 0.2) : undefined;
+    const box = { x: VERT ? 70 : 150, y: 0, w: innerWidth - (VERT ? 140 : 300), h: 1 };
+    const p = kit.particles(art, { from, to, box, motion: 'assemble', at: start, duration: dur, morphAt, count: data.count || 3600, ...(data.color ? { color: data.color } : {}) });
+    await p.ready;
+    // Size the shape's box to it, then centre shape and line together in the room above the captions.
+    const [top, bottom] = VERT ? [260, 1460] : [90, 860];
+    const lineH = data.line ? line.offsetHeight + (VERT ? 60 : 44) : 0;
+    const maxH = bottom - top - lineH;
+    const h = Math.min(maxH, box.w / p.aspect(), VERT ? 760 : 620);
+    const y = top + (bottom - top - h - lineH) / 2;
+    Object.assign(box, { y, h });
+    if (data.line) line.style.top = `${y + h + lineH - line.offsetHeight}px`;
+    p.draw(0);
+
+    const tl = gsap.timeline();
+    kit.sfx(start + 0.05, 'reveal', 0.3);
+    kit.sfx(land, 'pop', 0.2);
+    if (morphAt) kit.sfx(morphAt, 'slide', 0.25);
+    if (data.line) {
+      const lt = Math.max(land + 0.4, at(data.lineCue || '', land + 0.9) - 0.25);
+      tl.fromTo(line, { y: 30, opacity: 0, filter: 'blur(10px)' }, { y: 0, opacity: 1, filter: 'blur(0px)', duration: 0.8, ease: 'expo.out' }, lt);
+    }
+    // A slow push keeps the hold alive.
+    tl.fromTo('#stage', { scale: 1 }, { scale: 1.035, duration: Math.max(1, duration), ease: 'none' }, 0);
+    return tl;
+  };
+</script>
+</body>
+</html>
