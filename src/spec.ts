@@ -79,7 +79,7 @@ export interface Voice {
 export interface CharacterLook {
   name?: string;
   body?: 'blob' | 'round' | 'pill' | 'drop' | 'box';
-  colors?: { body?: string; accent?: string; ink?: string };
+  colors?: { body?: string; accent?: string; ink?: string; outline?: string };
   eyes?: 'dot' | 'oval' | 'arc';
   brows?: boolean;
   accessory?: 'sprout' | 'antenna' | 'headset' | 'none';

@@ -9,7 +9,7 @@ export type BodyKind = 'blob' | 'round' | 'pill' | 'drop' | 'box';
 export type Look = {
   name?: string;
   body?: BodyKind;
-  colors?: { body?: string; accent?: string; ink?: string };
+  colors?: { body?: string; accent?: string; ink?: string; outline?: string };
   eyes?: 'dot' | 'oval' | 'arc';
   brows?: boolean;
   accessory?: 'sprout' | 'antenna' | 'headset' | 'none';
@@ -77,7 +77,16 @@ function shapeOf(kind: BodyKind): Shape {
   return { pts, hw, hh, faceY };
 }
 /** The body's half-width at height y (its widest point within ±6). */
-const widthAt = (s: Shape, y: number) => Math.max(10, ...s.pts.filter((p) => Math.abs(p[1] - y) < 6).map((p) => Math.abs(p[0])));
+/** Half-width of the outline at height y: where its edges cross y (sampled points are sparse along flat sides). */
+const widthAt = (s: Shape, y: number) => {
+  let w = 10;
+  s.pts.forEach((a, i) => {
+    const b = s.pts[(i + 1) % s.pts.length];
+    if ((a[1] - y) * (b[1] - y) > 0 || a[1] === b[1]) return;
+    w = Math.max(w, Math.abs(a[0] + ((y - a[1]) / (b[1] - a[1])) * (b[0] - a[0])));
+  });
+  return w;
+};
 
 // ---- Faces: moods and visemes as numbers, so they blend ------------------------------------------------
 
@@ -194,6 +203,9 @@ export function character(el: HTMLElement, lookIn: Look = {}, env: Env = {}): Ch
   const topY = Math.min(...sh.pts.map((p) => p[1]));
   const L1 = 28, L2 = 27;
   const shade = `color-mix(in srgb, ${colors.body} 72%, #000)`;
+  // An outline (colors.outline) separates a dark body from its own arms and from a dark ground.
+  const ol = lookIn.colors?.outline;
+  const olStroke = ol ? ` stroke="${ol}" stroke-width="4" stroke-linejoin="round"` : '';
   const mouthFill = `color-mix(in srgb, ${colors.ink} 82%, ${colors.accent})`;
 
   // ---- The SVG, built once; draw() only sets attributes.
@@ -216,14 +228,14 @@ export function character(el: HTMLElement, lookIn: Look = {}, env: Env = {}): Ch
       <rect x="${f1(hw - 9)}" y="${f1(eyeY - 18)}" width="18" height="32" rx="8" fill="${colors.accent}" stroke="${colors.ink}" stroke-width="2.5"/>
       <path d="M${f1(hw - 2)} ${f1(eyeY + 10)} Q${f1(hw - 6)} ${f1(mouthY + 10)} ${f1(eyeW * 0.7)} ${f1(mouthY + 6)}" stroke="${colors.ink}" stroke-width="3" fill="none" stroke-linecap="round"/>
       <circle cx="${f1(eyeW * 0.62)}" cy="${f1(mouthY + 6)}" r="4.5" fill="${colors.ink}"/></g>` : '';
-  const arm = (side: string) => look.arms ? `<g class="arm-${side}"><path class="bone" stroke="${shade}" stroke-width="9" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle class="hand" r="8.5" fill="${colors.body}" stroke="${shade}" stroke-width="2.5"/></g>` : '';
+  const arm = (side: string) => look.arms ? `<g class="arm-${side}">${ol ? `<path class="bone-o" stroke="${ol}" stroke-width="15" fill="none" stroke-linecap="round" stroke-linejoin="round"/>` : ''}<path class="bone" stroke="${shade}" stroke-width="9" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle class="hand" r="8.5" fill="${colors.body}" stroke="${ol ?? shade}" stroke-width="${ol ? 3.5 : 2.5}"/></g>` : '';
   svg.innerHTML = `<ellipse class="shadow" cx="100" cy="${GROUND + 2}" rx="${f1(hw * 0.86)}" ry="7" fill="#000" opacity=".18"/>
     <g class="root">
-      ${look.feet ? `<ellipse class="foot-l" cx="${f1(-hw * 0.38)}" cy="-6" rx="16" ry="8.5" fill="${shade}"/><ellipse class="foot-r" cx="${f1(hw * 0.38)}" cy="-6" rx="16" ry="8.5" fill="${shade}"/>` : ''}
+      ${look.feet ? `<ellipse class="foot-l" cx="${f1(-hw * 0.38)}" cy="-6" rx="16" ry="8.5" fill="${shade}"${olStroke}/><ellipse class="foot-r" cx="${f1(hw * 0.38)}" cy="-6" rx="16" ry="8.5" fill="${shade}"${olStroke}/>` : ''}
       <g class="body">
         <g class="acc-pivot" transform="translate(0 ${f1(topY + 4)})">${accessory}</g>
         ${arm('back')}
-        <path d="${pathOf(sh.pts, true)}" fill="${colors.body}"/>
+        <path d="${pathOf(sh.pts, true)}" fill="${colors.body}"${olStroke}/>
         <ellipse cx="${f1(-hw * 0.42)}" cy="${f1(-sh.hh * 0.62)}" rx="${f1(hw * 0.3)}" ry="${f1(sh.hh * 0.16)}" transform="rotate(-24 ${f1(-hw * 0.42)} ${f1(-sh.hh * 0.62)})" fill="#fff" opacity=".16"/>
         <g class="face">
           <ellipse class="cheek" cx="${f1(-eyeW - 11)}" cy="${f1(eyeY + 14)}" rx="9" ry="5" fill="${colors.accent}"/>
@@ -240,7 +252,7 @@ export function character(el: HTMLElement, lookIn: Look = {}, env: Env = {}): Ch
     </g>`;
   el.appendChild(svg);
   const q = (s: string) => svg.querySelector(s) as SVGElement | null;
-  const armOf = (g: SVGElement | null) => g && { bone: g.querySelector('.bone')!, hand: g.querySelector('.hand')! };
+  const armOf = (g: SVGElement | null) => g && { bone: g.querySelector('.bone')!, boneO: g.querySelector('.bone-o'), hand: g.querySelector('.hand')! };
   const parts = {
     shadow: q('.shadow')!, root: q('.root')!, body: q('.body')!, acc: q('.acc'), face: q('.face')!,
     cheeks: [...svg.querySelectorAll('.cheek')] as SVGElement[], mouth: q('.mouth')!, tongue: q('.tongue')!,
@@ -466,7 +478,8 @@ export function character(el: HTMLElement, lookIn: Look = {}, env: Env = {}): Ch
         const S = shoulder(s);
         const { e, h } = ik(S, b.g.hands[String(s) as '1' | '-1'], L1, L2, s);
         const c: V = [2 * e[0] - (S[0] + h[0]) / 2, 2 * e[1] - (S[1] + h[1]) / 2];
-        node.bone.setAttribute('d', `M${f1(S[0])} ${f1(S[1])} Q${f1(c[0])} ${f1(c[1])} ${f1(h[0])} ${f1(h[1])}`);
+        const d = `M${f1(S[0])} ${f1(S[1])} Q${f1(c[0])} ${f1(c[1])} ${f1(h[0])} ${f1(h[1])}`;
+        node.bone.setAttribute('d', d); node.boneO?.setAttribute('d', d);
         node.hand.setAttribute('cx', f1(h[0])); node.hand.setAttribute('cy', f1(h[1]));
       }
     }
