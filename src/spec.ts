@@ -18,6 +18,8 @@ export interface Target {
   nth?: number;
 }
 
+export type HighlightStyle = 'ring' | 'circle' | 'underline' | 'arrow';
+
 /** A point inside an element's box, as fractions of its width and height (0,0 is the top left). */
 export interface Point {
   x: number;
@@ -28,7 +30,12 @@ export type Action =
   | { goto: string }
   | { click: Target; sync?: string }
   | { hover: Target; sync?: string }
-  | { highlight: Target; sync?: string; label?: string }
+  /**
+   * Rings the element from the `sync` word. `style` draws a hand-made callout instead of the ring:
+   * `circle` loops around it, `underline` scribbles under it, `arrow` swoops in at it; `color` (CSS)
+   * defaults to the theme's accent. A `label` is handwritten beside a drawn callout.
+   */
+  | { highlight: Target; sync?: string; label?: string; style?: HighlightStyle; color?: string }
   | { type: string; into?: Target; sync?: string }
   | { press: string; sync?: string }
   | { scroll: Target; sync?: string }
@@ -100,8 +107,9 @@ export interface Step {
   /** A full-screen card instead of the app (intro, outro, steps not recorded). */
   /**
    * On a recorded step: the video's character (theme.character) small in a screen corner, above the
-   * captions, speaking the narration; `point` turns it toward the step's highlight ring when it appears.
-   * Consecutive steps with a character share one (it enters once).
+   * captions, speaking the narration. It points at each of the step's highlights as it lands (its `sync`
+   * word), then looks back at the viewer; `point: false` keeps it still. Consecutive steps with a
+   * character share one: it drops in when the run starts and waves and hops out when it ends.
    */
   character?: { corner?: 'br' | 'bl'; point?: boolean; mood?: CharacterLook['mood'] };
   card?: {

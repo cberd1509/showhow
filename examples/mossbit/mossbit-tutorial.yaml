@@ -24,6 +24,7 @@ steps:
     say: Here's how to look after a thirsty plant with Mossbit.
 
   - id: signin
+    character: { corner: br }
     title: Open your workspace
     say: Open your workspace. Here, the demo one.
     do:
@@ -33,6 +34,7 @@ steps:
       - waitForUrl: "**/app"
 
   - id: attention
+    character: { corner: br }
     title: Check what needs attention
     say: Today shows who needs help first. Fernando is thirsty, and has been for a while.
     do:
@@ -40,8 +42,11 @@ steps:
         sync: help
       - highlight: { role: link, name: Fernando }
         sync: Fernando
+        style: circle
+        label: thirsty!
 
   - id: plant
+    character: { corner: br }
     title: See what it needs
     say: Open Fernando to see how he likes it, when he was last watered, and the tag on his pot.
     do:
@@ -49,8 +54,11 @@ steps:
         sync: Open
       - highlight: { text: Water every }
         sync: likes
+        style: underline
       - highlight: { role: region, name: QR tag }
         sync: tag
+        style: arrow
+        label: scan me
 
   - id: scan
     title: Scan the tag on the pot

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { Spec, Step } from './spec.ts';
+import type { Action, HighlightStyle, Spec, Step } from './spec.ts';
 import { GEOMETRY } from './format.ts';
 import { blockPage, reactPage } from './bundle.ts';
 import type { Capture } from './record.ts';
@@ -33,13 +33,14 @@ export interface DrawState {
   camera: Cam;
   cursor?: { x: number; y: number; down: boolean };
   ripple?: { x: number; y: number; p: number };
-  ring?: Box & { alpha: number; label?: string };
+  /** The highlight: a ring, or (a highlight's `style`) a hand-drawn callout drawn on from its cue, `age` s ago. */
+  ring?: Box & { alpha: number; label?: string; style?: HighlightStyle; color?: string; age?: number; seed?: number };
   chip?: { n: number; title: string; alpha: number };
   caption?: string;
   card?: CardState;
   scene?: { src: string; age: number; duration: number; alpha: number; data?: unknown; words: { word: string; start: number; end: number }[]; base: string; key?: string; backdrop?: StageBackdrop };
   /** The corner character on recorded steps: one per run of steps that ask for it. */
-  character?: { key: string; age: number; alpha: number; corner: 'br' | 'bl'; moods: { t: number; mood: string }[]; words: { word: string; start: number; end: number }[]; points: number[] };
+  character?: { key: string; age: number; alpha: number; corner: 'br' | 'bl'; duration: number; moods: { t: number; mood: string }[]; words: { word: string; start: number; end: number }[]; points: { t: number; dur: number }[] };
   /** Output time, for anything that just flows (the aurora). */
   t?: number;
 }
@@ -362,7 +363,12 @@ export class Timeline {
       // Before a card or scene the ring stays to the end: the scene fading in is its exit, and an
       // early fade would brighten the page just before it is covered.
       const nextFull = fullFrame(this.steps[this.steps.indexOf(shown) + 1]);
-      if (hl) s.ring = { ...hl.box, label: hl.label, alpha: fadeInOut(c, hls[0].t, nextFull ? Infinity : shown.capEnd, 0.25) };
+      if (hl) {
+        s.ring = { ...hl.box, label: hl.label, alpha: fadeInOut(c, hls[0].t, nextFull ? Infinity : shown.capEnd, 0.25) };
+        const cue = this.highlightCues(shown).filter((q) => q.t <= hl.t).at(-1);
+        const style = cue?.action?.style;
+        if (cue && style && style !== 'ring') Object.assign(s.ring, { style, color: cue.action!.color, label: cue.action!.label ?? s.ring.label, age: t - this.out(cue.t), seed: seedOf(`${shown.step.id}:${cue.n}`) });
+      }
     }
     if (placed) {
       if (placed.n && placed.step.title && !this.trailer) s.chip = { n: placed.n, title: placed.step.title, alpha: fadeInOut(t, placed.start, placed.end, 0.25) };
@@ -391,7 +397,8 @@ export class Timeline {
   /** The corner character: its run of steps (consecutive recorded steps with `character`), timed from the run's start. */
   characterState(placed: Placed, t: number): NonNullable<DrawState['character']> {
     const { first, last, ...run } = this.characterRun(placed);
-    return { ...run, age: t - first.start, alpha: fadeInOut(t, first.start, last.end, 0.3) };
+    // It enters and exits on its own (a drop in, a wave and a hop out): no fade.
+    return { ...run, age: t - first.start, alpha: t >= first.start && t < last.end ? 1 : 0 };
   }
 
   /** What does not change across a character run's frames, built once per run. */
@@ -407,16 +414,35 @@ export class Timeline {
     while (has(this.steps[b + 1])) b++;
     const run = this.steps.slice(a, b + 1), first = run[0], last = run.at(-1)!;
     const words = run.flatMap((p) => (this.lines.get(p.step.id)?.words ?? []).map((w) => ({ ...w, start: w.start + p.start - first.start, end: w.end + p.start - first.start })));
-    // When each pointing step's ring appears (its first highlight), as run time.
-    const points = run.filter((p) => p.step.character?.point).flatMap((p) => {
-      const hl = this.of('target').find((e) => e.kind === 'highlight' && e.t >= p.capStart && e.t <= p.capEnd);
-      return hl ? [this.out(hl.t) - first.start] : [];
-    });
+    // A point as each highlight lands (its cue), as run time, held until the next one or ~2 s.
+    const cues = run.filter((p) => p.step.character?.point !== false).flatMap((p) => this.highlightCues(p).map((q) => this.out(q.t) - first.start));
+    const points = cues.map((t, k) => ({ t, dur: Math.min(1.9, (cues[k + 1] ?? Infinity) - t - 0.1) })).filter((p) => p.dur > 0.8);
     // Each step's mood from when it starts, as run time: the overlay blends into it.
     const moods = run.flatMap((p) => (p.step.character?.mood ? [{ t: p.start - first.start, mood: p.step.character.mood }] : []));
-    const out = { key: `${first.step.id}:${corner}`, corner, moods, words, points, first, last };
+    const out = { key: `${first.step.id}:${corner}`, corner, duration: last.end - first.start, moods, words, points, first, last };
     for (const p of run) this.runs.set(p, out);
     return out;
+  }
+
+  /**
+   * A step's highlights, one per highlight action: when its ring lands (capture time) and the action.
+   * Re-measures of a moving element stay with their highlight: by the recorded `n`, or (older captures)
+   * by their box overlapping the one before (styled only when that maps one-to-one onto the actions).
+   */
+  highlightCues(p: Placed): { n: number; t: number; action?: Extract<Action, { highlight: unknown }> }[] {
+    const actions = (p.step.do ?? []).filter((a): a is Extract<Action, { highlight: unknown }> => 'highlight' in a);
+    const cues: { n: number; t: number; action?: (typeof actions)[number]; box: Box; guessed: boolean }[] = [];
+    for (const e of this.of('target')) {
+      if (e.kind !== 'highlight' || e.t < p.capStart || e.t > p.capEnd) continue;
+      const prev = cues.at(-1);
+      const n = e.n ?? (prev && overlap(prev.box, e.box) > 0.5 ? prev.n : cues.length);
+      if (prev && prev.n === n) { prev.box = e.box; continue; }
+      cues.push({ n, t: e.t, action: actions[n], box: e.box, guessed: e.n === undefined });
+    }
+    // Without a recorded `n` the mapping is a guess: trust it only one-to-one (as many cues as highlight
+    // actions); otherwise draw those cues as a plain ring, never another highlight's style.
+    const sure = cues.length === actions.length;
+    return cues.map(({ box: _, guessed, ...q }) => (guessed && !sure ? { ...q, action: undefined } : q));
   }
 
   sceneState(placed: Placed, age: number, alpha: number): NonNullable<DrawState['scene']> {
@@ -532,3 +558,17 @@ const easeInOut = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 
 export const hasCornerCharacter = (p?: Placed): p is Placed => !!p && !!p.step.character && !p.step.card && !p.step.scene;
 
 const fadeInOut = (t: number, a: number, b: number, d: number) => Math.max(0, Math.min(smooth((t - a) / d), smooth((b - t) / d)));
+
+/** Intersection over union of two boxes (0–1): a box nested in a much bigger one scores low. */
+function overlap(a: Box, b: Box): number {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  const i = w > 0 && h > 0 ? w * h : 0;
+  return i / Math.max(1, a.w * a.h + b.w * b.h - i);
+}
+
+/** A stable small number from a string: the same callout wobbles the same way every frame and render. */
+function seedOf(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0) % 100000;
+}
