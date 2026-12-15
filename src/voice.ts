@@ -96,7 +96,11 @@ export async function voice(file: string): Promise<Line[]> {
 type Speaker = Omit<Voice, 'provider' | 'pronounce'> & { provider: NonNullable<Voice['provider']>; pronounce: [string, string][] };
 
 function speakerOf(base: Voice | undefined, step: Step): Speaker {
-  const v = { ...base, ...step.voice };
+  // A step on another provider than the spec's takes none of its voice, model or settings: they name
+  // another provider's things. Pace, language and pronunciations still carry over.
+  const other = !!step.voice?.provider && step.voice.provider !== (base?.provider ?? 'elevenlabs');
+  const { voice: _v, model: _m, settings: _s, ...shared } = base ?? {};
+  const v = { ...(other ? shared : base), ...step.voice };
   // ElevenLabs unless the spec asks for the macOS voice (a local draft only: it sounds robotic).
   const provider = v.provider ?? 'elevenlabs';
   // The model actually used, in the cache key: a new default re-voices instead of reusing old audio.
@@ -196,7 +200,9 @@ function speechBounds(file: string, duration: number): [number, number] {
   const ends = [...log.matchAll(/silence_end: ([\d.]+)/g)].map((m) => Number(m[1]));
   const from = starts[0] !== undefined && starts[0] < 0.05 && ends[0] !== undefined ? ends[0] : 0;
   const last = starts.at(-1);
-  const to = last !== undefined && last > from && duration - last < 1.5 && !(ends.length >= starts.length && ends.at(-1)! > last) ? last : duration;
+  // Newer ffmpeg closes a silence that runs to the end of the file with a silence_end at the duration: that is still trailing silence.
+  const closed = ends.length >= starts.length && ends.at(-1)! > last! && duration - ends.at(-1)! > 0.05;
+  const to = last !== undefined && last > from && duration - last < 1.5 && !closed ? last : duration;
   return [from, to];
 }
 
