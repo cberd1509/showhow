@@ -133,6 +133,7 @@ Things that break discovery: links with `target=_blank` open a tab (follow it wi
 | `click: <target>` | Moves the pointer there and clicks, on the `sync` word |
 | `hover: <target>` | Moves the pointer there (menus that open on hover) |
 | `highlight: <target>`, `label:` | Rings it without clicking; the camera follows. Several in one step, each with its own `sync`, walk the ring across a screen |
+| `highlight: <target>`, `style: circle \| underline \| arrow`, `color:`, `label:` | A hand-drawn callout instead of the ring: a loose loop, a quick double underline, or a swooping arrow, drawn on over 0.7 s from the `sync` word and riding the camera. `color` defaults to the accent; `label` is handwritten beside it. Use one per moment that matters (the field to fill, the number that changed), not on every highlight: the ring is the default |
 | `type: <text>`, `into: <target>` | Types into the target, or into whatever has focus |
 | `press: <key>` | A key or chord (`Enter`, `Escape`, `Shift+1`, `r`) |
 | `drag: <target>`, `from:`, `to:` | Presses and drags: draw on a canvas, move a card, a slider. `from`/`to` are points in the target's box as fractions (`{ x: 0.25, y: 0.5 }`, default the centre); `to` may be another target |
@@ -276,7 +277,7 @@ theme:
 Use it as a **host**, not a decoration: the intro, a key moment, the close. **At most one gesture per sentence**; between gestures it breathes, blinks and sways on its own.
 
 - **A host beat**: `showhow:character`, e.g. `data: { mood: happy, beside: { lift: checklist }, do: [{ act: wave, cue: Hi }, { act: point, cue: checklist }, { act: proud, cue: release }] }`. Acts: `wave`, `point` (at the lift, or a selector in it with `at`), `nod`, `think`, `celebrate`, `shrug`, or a mood. Moods: `neutral`, `happy`, `curious`, `surprised`, `proud`. Entrances and exits: `drop`, `pop`, `slide`, `hop`.
-- **Over recorded steps**: `character: { corner: br, point: true }` on a step puts it small in a corner, above the captions, speaking the narration and pointing at the highlight ring when it appears. Consecutive steps share one. The layout check fails if it covers the ring: switch `corner` to `bl`.
+- **Over recorded steps**: `character: { corner: br }` on a step stands it ~200 px tall in that bottom corner, feet just above the captions. Consecutive steps with `character` share one: it drops in when the run starts, idles (breathes, blinks, speaks the narration), points at each highlight as it lands (its `sync` word; arm and eyes on the ring wherever the camera shows it) then looks back at the viewer, and waves and hops out when the run ends. `point: false` keeps it from pointing; `mood:` sets its face from that step. **Give it a run of consecutive steps** (a section it guides, 2-4 steps), never scattered single steps: one-step appearances read as popping in and out at random. The steps should have highlights for it to point at. The layout check fails if its body covers the ring: switch `corner` to `bl` (a corner change starts a new run).
 - **In your own scene**: `const c = kit.character(el); c.enter(tl, 'drop', 0.1); c.say(tl); c.do(tl, 'wave', at('hello')); c.point(tl, target.getBoundingClientRect(), at('here')); c.mood(tl, 'happy', t); c.exit(tl, 'hop', t)`.
 
 ### Backdrops
