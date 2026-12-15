@@ -9,6 +9,7 @@ import { CLOCK_SCRIPT } from './clock.ts';
 import { kitScript } from './kitbundle.ts';
 import { resolveBackdrop, scenePage } from './timeline.ts';
 import { readLines } from './voice.ts';
+import { describeHolds, holdLimit, staticHolds } from './holds.ts';
 
 const STAGE = path.resolve(import.meta.dirname, 'stage.html');
 
@@ -64,6 +65,11 @@ export async function previewScene(file: string, id: string) {
       await page.screenshot({ path: f, type: 'jpeg', quality: 82 });
       stills.push(f);
     }
+    // A frozen foreground reads as a broken video: warn about any hold longer than the limit.
+    const camera = { scale: 1, cx: spec.viewport!.width / 2, cy: spec.viewport!.height / 2 };
+    const holds = describeHolds(await staticHolds(page, (t) => ({ camera, t: 4, scene: state(t) }), duration, holdLimit(spec.style)));
+    // Settled, for the layout check below.
+    await page.evaluate((s) => (window as any).draw(s), { camera, t: 4, scene: state(duration * 7.5 / 8) });
     const { issues, palette, legibility } = await page.evaluate(() => { const w = window as any; return { issues: w.layoutIssues() as string[], palette: w.paletteIssues() as string[], legibility: w.legibilityIssues() as string[] }; });
     const sheet = path.join(dirOut, 'sheet.jpg');
     execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...stills.flatMap((f) => ['-i', f]), '-filter_complex',
@@ -74,6 +80,7 @@ export async function previewScene(file: string, id: string) {
     if (errors.length) console.log(`  errors:\n    ${errors.join('\n    ')}`);
     console.log(issues.length ? `  layout (settled):\n    ${issues.join('\n    ')}` : '  layout: clean');
     console.log(palette.length ? `  palette:\n    ${palette.join('\n    ')}` : '  palette: on brand');
+    console.log(holds.length ? `  motion (warning):\n    ${holds.join('\n    ')}` : '  motion: never frozen');
     console.log(legibility.length ? `  legibility:\n    ${legibility.join('\n    ')}` : '  legibility: readable');
   } finally {
     await browser.close();

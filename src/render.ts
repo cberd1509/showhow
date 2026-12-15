@@ -8,6 +8,7 @@ import { outputDir, outputName } from './paths.ts';
 import { GEOMETRY } from './format.ts';
 import { CLOCK_SCRIPT } from './clock.ts';
 import { kitScript } from './kitbundle.ts';
+import { describeHolds, holdLimit, staticHolds } from './holds.ts';
 import { plainSay, readLines } from './voice.ts';
 import { Timeline, captionsOf } from './timeline.ts';
 import type { Capture } from './record.ts';
@@ -71,6 +72,12 @@ export async function render(file: string, opts: { compress?: boolean } = {}) {
     throw new Error(`layout check failed — shorten the text or change the card:\n  ${problems.join('\n  ')}`);
   }
   console.log(`render: layout check passed (${layouts.length} cards, chips and poster)`);
+  // Scenes that freeze: a warning, not a failure (an end card may hold on purpose).
+  for (const p of tl.steps.filter((x) => x.step.scene)) {
+    const len = p.end - p.start;
+    const holds = await staticHolds(page, (t) => ({ ...rest, scene: still.sceneState(p, t, 1) }), len, holdLimit(spec.style));
+    for (const h of describeHolds(holds)) console.warn(`render: motion: scene "${p.step.id}": ${h}`);
+  }
 
   // Sounds a scene schedules land at its time in the video.
   for (const p of tl.steps.filter((x) => x.step.scene)) {
