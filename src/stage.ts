@@ -1,6 +1,7 @@
 import { chromium, type Page } from 'playwright';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { withChannel } from './browser.ts';
 import type { Spec } from './spec.ts';
 import type { Geometry } from './format.ts';
 import { CLOCK_SCRIPT } from './clock.ts';
@@ -19,7 +20,7 @@ const appTheme = (spec: Spec) => Object.fromEntries(Object.entries(spec.theme?.a
  * when done.
  */
 export async function openStage(spec: Spec, dir: string, geometry: Geometry, extra: Record<string, unknown>) {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--allow-file-access-from-files'] });
+  const browser = await withChannel((channel) => chromium.launch({ channel, headless: true, args: ['--allow-file-access-from-files'] }));
   const page = await browser.newPage({ viewport: { width: geometry.width, height: geometry.height }, deviceScaleFactor: 1 });
   // Scenes and backdrops run on a virtual clock the render advances frame by frame.
   await page.addInitScript(CLOCK_SCRIPT);
