@@ -79,7 +79,8 @@ function shapeOf(kind: BodyKind): Shape {
 /** The body's half-width at height y (its widest point within ±6). */
 /** Half-width of the outline at height y: where its edges cross y (sampled points are sparse along flat sides). */
 const widthAt = (s: Shape, y: number) => {
-  let w = 10;
+  // The widest sample near y (what round bodies have always used), widened to the exact edge crossing.
+  let w = Math.max(10, ...s.pts.filter((p) => Math.abs(p[1] - y) < 6).map((p) => Math.abs(p[0])));
   s.pts.forEach((a, i) => {
     const b = s.pts[(i + 1) % s.pts.length];
     if ((a[1] - y) * (b[1] - y) > 0 || a[1] === b[1]) return;
@@ -187,7 +188,9 @@ export type Character = {
  * paints the pose at t and depends on nothing else, so any frame can be drawn in any order.
  */
 export function character(el: HTMLElement, lookIn: Look = {}, env: Env = {}): Character {
-  const colors = { body: lookIn.colors?.body ?? '#6d5efc', accent: lookIn.colors?.accent ?? '#ffb347', ink: lookIn.colors?.ink ?? '#1d1f24' };
+  // Colours go into SVG attributes: only CSS colours pass.
+  const css = (c?: string) => (c && typeof CSS !== 'undefined' && CSS.supports('color', c) ? c : undefined);
+  const colors = { body: css(lookIn.colors?.body) ?? '#6d5efc', accent: css(lookIn.colors?.accent) ?? '#ffb347', ink: css(lookIn.colors?.ink) ?? '#1d1f24' };
   const look = { name: lookIn.name, body: lookIn.body ?? 'round', colors, eyes: lookIn.eyes ?? 'oval', brows: lookIn.brows ?? true, accessory: lookIn.accessory ?? 'none', arms: lookIn.arms ?? true, feet: lookIn.feet ?? true } as Character['look'];
   if (!['blob', 'round', 'pill', 'drop', 'box'].includes(look.body)) throw new Error(`character: no body "${look.body}" (blob, round, pill, drop, box)`);
   const words = env.words ?? (() => []);
@@ -204,7 +207,7 @@ export function character(el: HTMLElement, lookIn: Look = {}, env: Env = {}): Ch
   const L1 = 28, L2 = 27;
   const shade = `color-mix(in srgb, ${colors.body} 72%, #000)`;
   // An outline (colors.outline) separates a dark body from its own arms and from a dark ground.
-  const ol = lookIn.colors?.outline;
+  const ol = css(lookIn.colors?.outline);
   const olStroke = ol ? ` stroke="${ol}" stroke-width="4" stroke-linejoin="round"` : '';
   const mouthFill = `color-mix(in srgb, ${colors.ink} 82%, ${colors.accent})`;
 
