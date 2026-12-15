@@ -1,0 +1,30 @@
+# Motion-graphics test bed: built-in scenes only, no app to record. A local `say` voice gives real
+# word timings for cues: `node bin/showhow.js voice examples/motion/motion.yaml`, then preview each
+# scene with `node bin/showhow.js scene examples/motion/motion.yaml <step>`.
+title: Motion test bed
+app: https://example.com
+voice: { provider: say }
+theme: { accent: "#2ead33", background: "#1b2129", background2: "#24302b", palette: ["#e2574c"], backdrop: gradient }
+steps:
+  - id: stack
+    say: Your data sits at the bottom. The engine runs on top of it, and the app sits on top of that.
+    scene:
+      html: "showhow:iso"
+      data:
+        kicker: Architecture
+        title: Three layers, one stack
+        layers:
+          - { label: Data, sub: Postgres and a queue, cue: data }
+          - { label: Engine, sub: Jobs and rules, cue: engine }
+          - { label: App, sub: What people see, cue: app }
+  - id: lifted
+    say: Storage at the bottom, rules above it, and the checklist on top. Pull them apart, and each part stands on its own.
+    scene:
+      html: "showhow:iso"
+      data:
+        title: What the checklist sits on
+        layers:
+          - { label: Storage, cue: storage }
+          - { label: Rules, sub: Who can release, cue: rules }
+          - { label: Checklist, lift: lifts/panel.html, cue: checklist }
+        explode: { cue: apart }
