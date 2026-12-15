@@ -158,7 +158,11 @@
       let t0 = 0.8;
       // The comparison line goes underneath, drawn first, so the main one lands on top.
       [...series].reverse().forEach((s) => {
-        const pts = s.points.map((p, i) => [X(i), Y(p.y)]);
+        // Place each point by its x label on the main axis; unmatched labels fall back to the series' own spacing.
+        const pts = s.points.map((p, i) => {
+          const k = s.main ? -1 : data.points.findIndex((q) => String(q.x) === String(p.x));
+          return [X(s.main ? i : k >= 0 ? k : (i * (n - 1)) / Math.max(1, s.points.length - 1)), Y(p.y)];
+        });
         const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join('');
         const start = s.cue ? Math.max(t0, at(s.cue, t0) - 0.2) : t0;
         const dur = 1.6;
@@ -193,8 +197,8 @@
             }
           }
         });
-        if (s.main) dimmable.push({ el: path, hit: true });
-        else dimmable.push({ el: path, hit: false });
+        // The main line is kept, not a hit: alone it does not trigger the highlight.
+        dimmable.push(s.main ? { el: path, hit: true, keep: true } : { el: path, hit: false });
         t0 = start + 0.5;
         end = Math.max(end, start + dur + 0.4);
       });
@@ -243,14 +247,18 @@
     if (data.note) tl.from('.note', { opacity: 0, y: 10, duration: 0.6, ease: 'expo.out' }, end + 0.4);
 
     // The highlight: the one that matters keeps the accent, the rest step back.
-    if (hlKey && dimmable.some((d) => d.hit)) {
+    if (hlKey && dimmable.some((d) => d.hit && !d.keep)) {
       const th = Math.max(end + 0.2, data.highlight.cue ? at(data.highlight.cue, end + 0.6) - 0.1 : end + 0.6);
       kit.sfx(th, 'select', 0.3);
       for (const d of dimmable) {
         if (d.swap) tl.to(d.el, { opacity: 0, scale: 0.9, duration: 0.4, ease: 'power2.in' }, th);
         else if (d.swapIn) tl.fromTo(d.el, { opacity: 0, scale: 1.1 }, { opacity: 1, scale: 1, duration: 0.6, ease: 'back.out(1.8)' }, th + 0.3);
         else if (d.ring) tl.from(d.el, { scale: 0, opacity: 0, transformOrigin: '50% 50%', duration: 0.6, ease: 'back.out(2.4)' }, th);
-        else if (d.seg && d.hit) tl.to(d.el, { attr: { stroke: 'var(--accent)', 'stroke-width': d.sw * 1.35 }, duration: 0.6, ease: 'back.out(2)' }, th);
+        else if (d.seg && d.hit) {
+          // A colour string can't tween to var(--accent): swap it at once, grow only the width.
+          tl.set(d.el, { attr: { stroke: 'var(--accent)' } }, th);
+          tl.to(d.el, { attr: { 'stroke-width': d.sw * 1.35 }, duration: 0.6, ease: 'back.out(2)' }, th);
+        }
         else if (!d.hit) tl.to(d.el, { opacity: 0.3, duration: 0.6, ease: 'power2.out' }, th);
         else if (d.el.classList?.contains('bar')) tl.to(d.el, { scaleX: 1.08, duration: 0.6, ease: 'back.out(2.4)', boxShadow: '0 0 0 6px color-mix(in srgb, var(--accent) 30%, transparent)' }, th);
       }
