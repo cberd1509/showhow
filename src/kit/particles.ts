@@ -82,11 +82,12 @@ function rasterCanvas(w: number, h: number) {
 }
 
 /** Opaque pixels of a raster as positions in [0, 1] of its box, shuffled and cut to `count`. */
-function pick(ctx: CanvasRenderingContext2D, w: number, h: number, count: number, rand: () => number): Pts {
+function pick(ctx: CanvasRenderingContext2D, w: number, h: number, count: number, rand: () => number, picture = false): Pts {
   const data = ctx.getImageData(0, 0, w, h).data;
   // A picture with no transparency (a photo, a logo on a plate): keep what differs from its corner.
-  let opaque = true;
-  for (let i = 3; i < data.length; i += 4 * 97) if (data[i] < 250) { opaque = false; break; }
+  // Only pictures: text and SVG paths are drawn on transparency, so their alpha is the shape.
+  let opaque = picture;
+  if (opaque) for (let i = 3; i < data.length; i += 4 * 97) if (data[i] < 250) { opaque = false; break; }
   const [r0, g0, b0] = [data[0], data[1], data[2]];
   const on = (i: number) => opaque ? Math.abs(data[i] - r0) + Math.abs(data[i + 1] - g0) + Math.abs(data[i + 2] - b0) > 90 : data[i + 3] > 128;
   const hits: number[] = [];
@@ -96,6 +97,7 @@ function pick(ctx: CanvasRenderingContext2D, w: number, h: number, count: number
     hits.push(x, y);
     if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
   }
+  if (!hits.length && opaque) return pick(ctx, w, h, count, rand, false);
   const n = hits.length / 2;
   if (!n) throw new Error('particles: the shape drew no pixels');
   const bw = Math.max(1, x1 - x0 + 1), bh = Math.max(1, y1 - y0 + 1), side = Math.max(bw, bh);
@@ -154,7 +156,7 @@ async function sample(shape: ParticleShape, count: number, rand: () => number): 
   const k = RASTER / Math.max(iw, ih);
   const { ctx } = rasterCanvas(iw * k, ih * k);
   ctx.drawImage(img, 0, 0, iw * k, ih * k);
-  return pick(ctx, Math.round(iw * k), Math.round(ih * k), count, rand);
+  return pick(ctx, Math.round(iw * k), Math.round(ih * k), count, rand, true);
 }
 
 /** Pair the dots of two shapes so a morph sweeps instead of scrambling: both sorted left to right. */
