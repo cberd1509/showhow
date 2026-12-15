@@ -31,6 +31,9 @@
     position: absolute; padding: 5px 10px; border-radius: 8px; background: var(--accent); color: var(--on-accent);
     font-size: 13px; font-weight: 600; white-space: nowrap; opacity: 0;
   }
+  #callout { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; opacity: 0; pointer-events: none; }
+  #callout path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  #callout text { font-family: Caveat, "Bradley Hand", "Segoe Print", "Comic Neue", "Comic Sans MS", cursive; font-weight: 700; paint-order: stroke; stroke: rgba(255,255,255,.85); stroke-width: 6px; stroke-linejoin: round; }
   #ripple { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; border: 3px solid var(--accent); opacity: 0; }
   #cursor { position: absolute; width: 22px; height: 22px; transform-origin: 3px 2px; filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
   #chip {
@@ -100,6 +103,7 @@
     <div id="cam3">
       <div id="ring"></div>
       <div id="ringlabel"></div>
+      <svg id="callout"><path class="line"/><path class="head"/><text></text></svg>
       <div id="ripple"></div>
       <svg id="cursor" viewBox="0 0 22 22"><path d="M3 2 L3 18 L7.2 14.2 L10 20.4 L12.9 19.1 L10.2 13 L16 13 Z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
     </div>
@@ -903,6 +907,64 @@
   }
 
 
+  // ---- Drawn callouts ---------------------------------------------------
+  // A highlight's `style`: circle, underline or arrow, a hand-made path around the element's box
+  // (in page pixels, so it rides the camera), drawn on over 0.7 s from its cue. Seeded: the same
+  // callout wobbles the same way in every frame and every render.
+  function drawCallout(r, scale) {
+    const svg = $('callout');
+    svg.style.opacity = r ? String(r.alpha) : '0';
+    if (!r) return;
+    let seed = r.seed || 1;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const f = (v) => v.toFixed(1);
+    const { x, y, w, h } = r, cx = x + w / 2, cy = y + h / 2;
+    const pts = (list) => 'M' + list.map(([a, b]) => `${f(a)} ${f(b)}`).join(' L');
+    let line = '', head = '', lab;
+    if (r.style === 'circle') {
+      // A loop that starts upper left and overshoots its start, a little off round.
+      const rx = w / 2 + 14 + rnd() * 8, ry = h / 2 + 12 + rnd() * 6, p1 = rnd() * 6, p2 = rnd() * 6, a0 = -Math.PI * (0.62 + rnd() * 0.1), sweep = Math.PI * 2 * (1.1 + rnd() * 0.06);
+      const list = [];
+      for (let i = 0; i <= 72; i++) {
+        const k = i / 72, a = a0 + sweep * k, g = 1 + 0.035 * Math.sin(2 * a + p1) + 0.025 * Math.sin(3 * a + p2) + 0.07 * k;
+        list.push([cx + Math.cos(a) * rx * g, cy + Math.sin(a) * ry * g]);
+      }
+      line = pts(list);
+      lab = { x: x + w + 24, y: y - 10, anchor: 'start' };
+    } else if (r.style === 'underline') {
+      // Left to right under it, then a shorter stroke back: a quick double underline.
+      const y0 = y + h + 7, tilt = (rnd() - 0.5) * 6, list = [];
+      for (let i = 0; i <= 30; i++) { const k = i / 30; list.push([x - 8 + (w + 18) * k, y0 + tilt * k + 2.2 * Math.sin(k * 5 + rnd() * 0.4)]); }
+      for (let i = 0; i <= 18; i++) { const k = i / 18; list.push([x + w + 6 - (w * 0.7) * k, y0 + 7 + tilt * (1 - k) + 1.8 * Math.sin(k * 4)]); }
+      line = pts(list);
+      lab = { x: x + w + 18, y: y0 + 26, anchor: 'start' };
+    } else {
+      // A swoop in from below and to the side with more room, a head at the end.
+      const right = x < 260, sx = right ? x + w + 150 : x - 150, sy = y + h + 110;
+      const ex = right ? x + w + 10 : x - 10, ey = cy + h * 0.15;
+      const mx = (sx + ex) / 2 + (right ? 30 : -30), my = Math.max(sy, ey) + 10 + rnd() * 20;
+      const list = [];
+      for (let i = 0; i <= 30; i++) { const k = i / 30, u = 1 - k; list.push([u * u * sx + 2 * u * k * mx + k * k * ex + Math.sin(k * 7 + seed) * 1.5, u * u * sy + 2 * u * k * my + k * k * ey]); }
+      line = pts(list);
+      const [px, py] = list[27], ang = Math.atan2(ey - py, ex - px), L = 20;
+      head = pts([[ex - L * Math.cos(ang - 0.5), ey - L * Math.sin(ang - 0.5)], [ex, ey], [ex - L * Math.cos(ang + 0.5), ey - L * Math.sin(ang + 0.5)]]);
+      lab = { x: sx, y: sy + 32, anchor: 'middle' };
+    }
+    const color = r.color || 'var(--accent)', sw = 4.5 / Math.sqrt(scale || 1);
+    const age = r.age ?? 1, ease = (k) => 1 - Math.pow(1 - clamp01(k), 3);
+    const [lp, hp] = [svg.querySelector('.line'), svg.querySelector('.head')];
+    lp.setAttribute('d', line); hp.setAttribute('d', head || 'M0 0');
+    for (const [el, p] of [[lp, ease(age / (head ? 0.55 : 0.7))], [hp, head ? ease((age - 0.55) / 0.15) : 0]]) {
+      el.setAttribute('pathLength', '1');
+      Object.assign(el.style, { stroke: color, strokeWidth: sw, strokeDasharray: '1 1', strokeDashoffset: String(1 - p), opacity: p > 0 ? '1' : '0' });
+    }
+    const t = svg.querySelector('text');
+    t.textContent = r.label || '';
+    t.setAttribute('x', f(lab.x)); t.setAttribute('y', f(lab.y)); t.setAttribute('text-anchor', lab.anchor);
+    t.setAttribute('transform', `rotate(-3 ${f(lab.x)} ${f(lab.y)})`);
+    Object.assign(t.style, { fill: color, fontSize: (30 / Math.sqrt(scale || 1)).toFixed(1) + 'px', opacity: String(clamp01((age - 0.45) / 0.3)) });
+  }
+
   // ---- Scenes ------------------------------------------------------------
   // An HTML page the agent wrote for something the app has no screen for.
   // It gets a kit (springs from motion.dev, the theme) and draws itself from t.
@@ -1195,6 +1257,10 @@
         label.style.top = (above ? s.ring.y - pad - 38 : s.ring.y + s.ring.h + pad + 10) + 'px';
       }
     } else { ring.style.opacity = '0'; label.style.opacity = '0'; }
+    // A drawn highlight: the ring stays laid out (the corner character aims at it) but unseen.
+    const drawn = s.ring?.style && s.ring.style !== 'ring';
+    if (drawn) { ring.style.opacity = '0'; label.style.opacity = '0'; }
+    drawCallout(drawn ? s.ring : null, cam.scale);
 
     const chip = $('chip');
     chip.style.opacity = s.chip ? String(s.chip.alpha) : '0';

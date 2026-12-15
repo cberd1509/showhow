@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { Action, Spec, Step } from './spec.ts';
+import type { Action, HighlightStyle, Spec, Step } from './spec.ts';
 import { GEOMETRY } from './format.ts';
 import { blockPage, reactPage } from './bundle.ts';
 import type { Capture } from './record.ts';
@@ -33,7 +33,8 @@ export interface DrawState {
   camera: Cam;
   cursor?: { x: number; y: number; down: boolean };
   ripple?: { x: number; y: number; p: number };
-  ring?: Box & { alpha: number; label?: string };
+  /** The highlight: a ring, or (a highlight's `style`) a hand-drawn callout drawn on from its cue, `age` s ago. */
+  ring?: Box & { alpha: number; label?: string; style?: HighlightStyle; color?: string; age?: number; seed?: number };
   chip?: { n: number; title: string; alpha: number };
   caption?: string;
   card?: CardState;
@@ -364,6 +365,9 @@ export class Timeline {
       const nextFull = fullFrame(this.steps[this.steps.indexOf(shown) + 1]);
       if (hl) {
         s.ring = { ...hl.box, label: hl.label, alpha: fadeInOut(c, hls[0].t, nextFull ? Infinity : shown.capEnd, 0.25) };
+        const cue = this.highlightCues(shown).filter((q) => q.t <= hl.t).at(-1);
+        const style = cue?.action?.style;
+        if (cue && style && style !== 'ring') Object.assign(s.ring, { style, color: cue.action!.color, label: cue.action!.label ?? s.ring.label, age: t - this.out(cue.t), seed: seedOf(`${shown.step.id}:${cue.n}`) });
       }
     }
     if (placed) {
@@ -559,3 +563,9 @@ function overlap(a: Box, b: Box): number {
   return i / Math.max(1, a.w * a.h + b.w * b.h - i);
 }
 
+/** A stable small number from a string: the same callout wobbles the same way every frame and render. */
+function seedOf(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0) % 100000;
+}
