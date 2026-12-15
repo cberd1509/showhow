@@ -6,7 +6,7 @@ import { VIEWS, arc, ellipse, line, onFace, pill, poly, rect, ring, spark, star,
 import { EASY, SNAP, bob, bounce, clasp, deal, drift, erase, fall, flicker, float, glint, hop, impact, jolt, latch, look, press, shackle, slide, sparkle, springTurn, sway, toss, tossLag, tossLag2, twinkle, twist, wiggle, wobble } from './motions.ts'
 import type { Icon, Layer, Motion, Shape, Track, Vec } from './fun.ts'
 
-// colours are palette slots, so draw(..., palette) or play(..., { palette }) recolours the whole set
+// colours are palette slots, so draw(..., palette) recolours the whole set
 const LINE = 5
 // the house view: faces turned 18 degrees in their plane and leaned back 36, sides falling down left
 const { tilt: FACE, extrude: EXT } = VIEWS.right

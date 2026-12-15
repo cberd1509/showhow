@@ -1,5 +1,5 @@
 // Ported from fun-isometric by Kelvin Adithya (https://github.com/kelvinkn17/skills, skills/fun-isometric/kit/fun.ts).
-// MIT License, Copyright (c) 2026 kelvinkn17. Imports given .ts extensions; otherwise unchanged except where marked.
+// MIT License, Copyright (c) 2026 kelvinkn17. Imports given .ts extensions; otherwise unchanged except where marked, and without the live player, named palettes, mono() and rosette(), which nothing here uses.
 
 // fun-isometric runtime: slab stickers drawn on canvas, keyed exactly like lottie-web plays After Effects keys.
 
@@ -27,16 +27,6 @@ export type Motion = {
 export type Palette = { main: string; gold: string; tint: string; ok: string; hot: string; deep: string; white: string; grey: string; paper: string; ink: string }
 export const RISO: Palette = { main: '#ff58a8', gold: '#ffe14a', tint: '#ffd4e8', ok: '#15b9a6', hot: '#ff7a1a', deep: '#2b50e0', white: '#ffffff', grey: '#cccccc', paper: '#f7f7f7', ink: '#000000' }
 export const ACCENTS = ['main', 'gold', 'tint', 'ok', 'hot', 'deep'] as const
-// named sets, each a whole palette so a sticker keeps its contrast in any of them
-export const PALETTES = {
-  riso: RISO,
-  candy: { ...RISO, main: '#b49bff', gold: '#ffd9a8', tint: '#ece5ff', ok: '#7fdcc0', hot: '#ff8fb1', deep: '#6a5cff' },
-  matcha: { ...RISO, main: '#6cc46f', gold: '#f2d16b', tint: '#e2f4d6', ok: '#2bb39a', hot: '#ff8a5b', deep: '#1f6b55' },
-  sunset: { ...RISO, main: '#ff7a3d', gold: '#ffc94a', tint: '#ffe2d1', ok: '#2ec4b6', hot: '#ff4d6d', deep: '#6b2d91' },
-  clay: { ...RISO, main: '#f0845f', gold: '#f4c463', tint: '#fde3d6', ok: '#7fb894', hot: '#e0533d', deep: '#3d5a80' },
-  aqua: { ...RISO, main: '#22c3d3', gold: '#ffd75e', tint: '#d3f4f7', ok: '#3fc46a', hot: '#ff6f61', deep: '#0f5f73' },
-} satisfies Record<string, Palette>
-export type PaletteName = keyof typeof PALETTES
 // a slot, so the colour follows the palette it is drawn with, or a fixed hex
 export type Swatch = keyof Palette | `#${string}`
 
@@ -331,17 +321,6 @@ function scene(icon: Icon, frame: number): Scene {
   return { f, ext: at(icon.extrude ?? [-4, 14], f), parts, world, byId }
 }
 
-// what a scene would paint, as text, so a player skips the frames of a still hold
-function fingerprint({ ext, parts }: Scene) {
-  let out = `${ext[0].toFixed(2)},${ext[1].toFixed(2)}`
-  for (const { L, pose, ds, trims } of parts) {
-    out += `|${pose.m.map((v) => v.toFixed(2)).join()},${pose.o.toFixed(1)},${pose.x.toFixed(2)}`
-    L.shapes.forEach((S, i) => typeof S.d !== 'string' && (out += `;${ds[i]}`))
-    L.shapes.forEach((S, i) => S.trim !== undefined && (out += `;${trims[i].toFixed(3)}`))
-  }
-  return out
-}
-
 function render(ctx: Ctx, icon: Icon, sc: Scene, palette: Palette) {
   const base = ctx.getTransform()
   const colour = (c: Swatch) => (c[0] === '#' ? c : palette[c as keyof Palette])
@@ -506,15 +485,6 @@ export function brand(primary: string, secondary?: string, from: Palette = RISO)
   return { ...from, main: primary, tint: hex([0.93, Math.min(C, 0.06), H]), hot: hex([0.6, C, H]), deep: two, gold: hex([0.86, Math.min(C2, 0.12), H2]), ok: hex([0.7, C2, H2]) }
 }
 
-/** One hue at six lightnesses for a single colour set; parts stay apart by lightness and the outlines do the rest. */
-export function mono(color: string, from: Palette = RISO): Palette {
-  const [, C, H] = lch(color)
-  const steps = { tint: 0.94, gold: 0.81, ok: 0.72, main: 0.64, hot: 0.55, deep: 0.45 }
-  const out = { ...from }
-  for (const k of ACCENTS) out[k] = hex([steps[k], Math.min(C, lch(from[k])[1]), H])
-  return out
-}
-
 // Shape kit: everything returns svg path data, so a part is one string that can also be a morph key
 
 
@@ -578,18 +548,6 @@ export function spark(cx: number, cy: number, r: number, pinch = 0.28) {
   return `M${pt([cx, cy - r])}Q${pt([cx + q, cy - q])} ${pt([cx + r, cy])}Q${pt([cx + q, cy + q])} ${pt([cx, cy + r])}Q${pt([cx - q, cy + q])} ${pt([cx - r, cy])}Q${pt([cx - q, cy - q])} ${pt([cx, cy - r])}Z`
 }
 
-/** Scalloped rosette, the verified badge outline: n bumps bulging out from a ring of radius r. */
-export function rosette(cx: number, cy: number, r: number, n = 8, bulge = 0.62) {
-  let d = ''
-  for (let i = 0; i <= n; i++) {
-    const a = (i / n) * Math.PI * 2 - Math.PI / 2
-    const p: Vec = [cx + Math.cos(a) * r, cy + Math.sin(a) * r]
-    const chord = 2 * r * Math.sin(Math.PI / n)
-    d += i ? `A${r2(chord * bulge)} ${r2(chord * bulge)} 0 0 1 ${pt(p)}` : `M${pt(p)}`
-  }
-  return d + 'Z'
-}
-
 /** Ring: outer edge clockwise, hole counter clockwise, so the hole stays open and its far wall shows when extruded. */
 export const ring = (cx: number, cy: number, r: number, hole: number) =>
   ellipse(cx, cy, r) + `M${pt([cx - hole, cy])}A${r2(hole)} ${r2(hole)} 0 1 0 ${pt([cx + hole, cy])}A${r2(hole)} ${r2(hole)} 0 1 0 ${pt([cx - hole, cy])}Z`
@@ -622,10 +580,6 @@ export function arc(cx: number, cy: number, r: number, from: number, to: number)
   return `M${pt([cx + Math.cos(a) * r, cy + Math.sin(a) * r])}A${r2(r)} ${r2(r)} 0 ${large} ${to > from ? 1 : 0} ${pt([cx + Math.cos(b) * r, cy + Math.sin(b) * r])}`
 }
 
-// Player: one clock for every sticker on the page, frames advance at 60 per second times speed
-
-export const clock = { frame: 0, speed: 1, paused: false }
-
 // The sticker entrance: scale .2 and -90 degrees to rest over 1s on a bounce that overshoots to 1.1424
 const BOUNCE: ReadonlyArray<Vec> = [
   [0, 0], [0.076, 0.5737], [0.1187, 0.8382], [0.1419, 0.9463], [0.1654, 1.0292], [0.1897, 1.0886], [0.2153, 1.1258], [0.2297, 1.137],
@@ -638,105 +592,4 @@ export function popBounce(t: number) {
   const i = BOUNCE.findIndex(([x]) => x >= t)
   const [[x0, y0], [x1, y1]] = [BOUNCE[i - 1], BOUNCE[i]]
   return y0 + ((y1 - y0) * (t - x0)) / (x1 - x0)
-}
-
-// Lays the entrance over a scene and paints it at the canvas's css size and device resolution
-function present(canvas: HTMLCanvasElement, icon: Icon, sc: Scene, e: number, palette: Palette, css: number) {
-  const dpr = Math.min(3, window.devicePixelRatio || 1)
-  const px = Math.max(1, Math.round(css * dpr))
-  if (canvas.width !== px || canvas.height !== px) canvas.width = canvas.height = px
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return
-  const size = icon.size ?? 500
-  ctx.setTransform(1, 0, 0, 1, 0, 0)
-  ctx.clearRect(0, 0, px, px)
-  const b = popBounce(e)
-  if (b <= 0) return
-  ctx.globalAlpha = Math.min(1, b)
-  ctx.translate(px / 2, px / 2)
-  ctx.rotate((-90 * (1 - b) * Math.PI) / 180)
-  ctx.scale(0.2 + 0.8 * b, 0.2 + 0.8 * b)
-  ctx.translate(-px / 2, -px / 2)
-  ctx.scale(px / size, px / size)
-  render(ctx, icon, sc, palette)
-}
-
-/** Paints one frame into a canvas sized by css, at device resolution, with the entrance at progress e (1 is rest). */
-export function paint(canvas: HTMLCanvasElement, icon: Icon, frame: number, e = 1, palette?: Partial<Palette>) {
-  present(canvas, icon, scene(icon, frame), e, resolve(palette), canvas.clientWidth)
-}
-
-export type PlayOptions = {
-  palette?: Partial<Palette> // slots to swap, over the default
-  loop?: boolean // false plays once from when it first shows, or from replay(), then rests on the icon's still
-  offset?: number // frames ahead of the page clock
-  enter?: number // seconds after it first shows to pop in on the bounce entrance; leave out to skip the entrance
-}
-export type Player = { stop: () => void; replay: () => void; set: (next: PlayOptions & { icon?: Icon }) => void }
-
-type Live = { canvas: HTMLCanvasElement; icon: Icon; o: PlayOptions; pal: Palette; start?: number; seen: number; shown: boolean; css: number; key: string; stop: () => void }
-const live = new Set<Live>()
-let [raf, last] = [0, 0]
-let reduce: MediaQueryList | null | undefined
-const still = () => {
-  if (reduce === undefined) reduce = typeof matchMedia === 'undefined' ? null : matchMedia('(prefers-reduced-motion: reduce)')
-  return !!reduce?.matches
-}
-
-// a loop rides the page clock so every sticker stays in step; a replay or a play once counts from its own start
-function frameOf({ icon, o, start }: Live) {
-  if (still()) return icon.still ?? 0
-  const t = clock.frame - (start ?? 0) + (o.offset ?? 0)
-  if (o.loop !== false) return t
-  return t < (icon.still || icon.frames) ? t : (icon.still ?? 0)
-}
-
-function tick(now: number) {
-  const dt = last ? Math.min(100, now - last) : 0
-  last = now
-  if (!clock.paused) clock.frame += (dt / 1000) * FPS * clock.speed
-  for (const l of live) {
-    if (!l.shown) continue
-    try {
-      if (!l.seen) l.seen = now
-      if (l.o.loop === false && l.start === undefined) l.start = clock.frame
-      const e = l.o.enter === undefined || still() ? 1 : (now - l.seen - l.o.enter * 1000) / 1000
-      const [sc, css] = [scene(l.icon, frameOf(l)), l.css || l.canvas.clientWidth]
-      // nothing moved and nothing resized, set() clears it for new colours: a still hold or a paused clock costs no paint
-      const key = e < 1 ? '' : `${css}|${window.devicePixelRatio}|${fingerprint(sc)}`
-      if (key && key === l.key) continue
-      present(l.canvas, l.icon, sc, e, l.pal, css)
-      l.key = key
-    } catch (err) {
-      console.error(`fun-isometric: ${l.icon.name} stopped`, err)
-      l.stop()
-    }
-  }
-  raf = live.size ? requestAnimationFrame(tick) : 0
-}
-
-/** Plays an icon in a canvas sized by css, sharing the page clock, until stop(); off screen stickers skip their paints. */
-export function play(canvas: HTMLCanvasElement, icon: Icon, opts: PlayOptions = {}): Player {
-  const io = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(([en]) => (l.shown = en.isIntersecting))
-  const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(([en]) => (l.css = en.contentRect.width))
-  const stop = () => {
-    io?.disconnect()
-    ro?.disconnect()
-    live.delete(l)
-  }
-  const l: Live = { canvas, icon, o: { ...opts }, pal: resolve(opts.palette), seen: 0, shown: !io, css: 0, key: '', stop }
-  io?.observe(canvas)
-  ro?.observe(canvas)
-  live.add(l)
-  if (!raf) (last = 0), (raf = requestAnimationFrame(tick))
-  return {
-    stop,
-    replay: () => ((l.start = clock.frame), (l.key = '')),
-    set: ({ icon: next, ...o }) => {
-      if (next) l.icon = next
-      Object.assign(l.o, o)
-      l.pal = resolve(l.o.palette)
-      l.key = ''
-    },
-  }
 }
