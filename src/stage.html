@@ -911,6 +911,8 @@
     })));
     win.gsap.registerPlugin(win.CustomEase, win.DrawSVGPlugin, win.MotionPathPlugin, win.MorphSVGPlugin, win.SplitText);
     win.gsap.ticker.lagSmoothing(0);
+    // Named eases from the kit: ease: 'EASY' | 'POP' | 'SNAP' | 'OUT' on any tween.
+    if (win.ShowhowKit) for (const [name, [a, b, c, d]] of Object.entries(win.ShowhowKit.EASES)) win.CustomEase.create(name, `M0,0 C${a},${b} ${c},${d} 1,1`);
     // Timelines are thenables; awaiting one (an async showhowTimeline) would wait for it to finish playing.
     delete win.gsap.core.Animation.prototype.then;
     win.gsap.globalTimeline.pause();
@@ -1033,6 +1035,9 @@
     };
     Object.defineProperty(k, 'stickerIcons', { get: () => lib().ICON_NAMES });
     Object.defineProperty(k, 'stickerMotions', { get: () => lib().MOTION_NAMES });
+    // Motion helpers, pure functions of time: burst(age, rise, fall) a flash that decays; settle(age,
+    // seconds, from, to) a critically damped approach; smooth(a, b, x) a smoothstep.
+    for (const name of ['burst', 'settle', 'smooth']) k[name] = (...a) => lib()[name](...a);
     // iso: a small isometric drawing kit (projection, slabs, cylinders, ticks, depth sort, SVG).
     // kit.iso.draw(parts, { width, height, explode }) → { svg, anchors }, in the theme's accent by default.
     Object.defineProperty(k, 'iso', { get: () => ({ ...lib().iso, draw: (parts, o) => lib().iso.draw(parts, { color: theme.accent, ...o }) }) });

@@ -33,9 +33,10 @@
       svg.innerHTML = s;
       anchors.forEach(([x, y], i) => { tags[i].style.left = box.x + x + 170 + 'px'; tags[i].style.top = box.y + y - 20 + 'px'; tags[i].style.opacity = String(st.explode); });
     };
-    const tl = gsap.timeline({ onUpdate: paint });
+    const t0 = at(data.explode, 2);
+    const tl = gsap.timeline({ onUpdate() { paint(); const a = this.time() - t0; svg.style.filter = `drop-shadow(0 0 ${30 * kit.burst(a, 0.15, 0.6)}px ${theme.accent})`; tags.forEach((g, i) => { g.style.transform = `scale(${kit.settle(a - 0.3 - i * 0.1, 0.12, 0.6, 1)})`; }); } });
     tl.from(svg, { y: 60, opacity: 0, duration: 0.8, ease: 'expo.out' }, 0.2);
-    tl.to(st, { explode: 1, duration: 1, ease: 'power3.inOut' }, at(data.explode, 2));
+    tl.to(st, { explode: 1, duration: 1, ease: 'SNAP' }, at(data.explode, 2));
     tl.to(svg, { scale: 1.04, duration: duration, ease: 'none', transformOrigin: '50% 50%' }, 0);
     paint();
     return tl;

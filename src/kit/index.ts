@@ -2,3 +2,4 @@
 // loaded into every scene next to GSAP as window.ShowhowKit, and wrapped by stage.html's kit().
 export { sticker, ICON_NAMES, MOTION_NAMES } from './sticker.ts';
 export * as iso from './iso.ts';
+export { smooth, burst, settle, EASES } from './ease.ts';
