@@ -60,6 +60,49 @@ steps:
   - id: device
     say: A base, a board, and a dial. Take it apart, and you see how it fits.
     scene: { html: scenes/device.html, data: { title: How it fits together, explode: apart } }
+  - id: bar
+    say: Most releases ship on Tuesday. Monday is slower, and by Friday almost nothing goes out.
+    scene:
+      html: "showhow:chart"
+      data:
+        kind: bar
+        kicker: Releases by weekday
+        title: Tuesday is release day
+        series:
+          - { label: Mon, value: 18, cue: Monday }
+          - { label: Tue, value: 42, cue: Tuesday }
+          - { label: Wed, value: 31 }
+          - { label: Thu, value: 24 }
+          - { label: Fri, value: 6, cue: Friday }
+        highlight: { label: Tue, cue: Tuesday }
+        note: Last 12 weeks · demo data
+  - id: line
+    say: Build time fell every month this year, and by June it was half of where it started.
+    scene:
+      html: "showhow:chart"
+      data:
+        kind: line
+        title: Build time, halved
+        unit: " min"
+        label: This year
+        cue: fell
+        points: [{ x: Jan, y: 14 }, { x: Feb, y: 12.5 }, { x: Mar, y: 11 }, { x: Apr, y: 9.5 }, { x: May, y: 8 }, { x: Jun, y: 7 }]
+        second: { label: Last year, points: [{ x: Jan, y: 13 }, { x: Feb, y: 13.5 }, { x: Mar, y: 14 }, { x: Apr, y: 13 }, { x: May, y: 14 }, { x: Jun, y: 14.5 }] }
+        highlight: { label: Jun, cue: half }
+  - id: donut
+    say: Where does review time go? Mostly to tests, then to code review, and a little to the rest.
+    scene:
+      html: "showhow:chart"
+      data:
+        kind: donut
+        title: Where review time goes
+        unit: " h"
+        series:
+          - { label: Tests, value: 46, cue: tests }
+          - { label: Code review, value: 30, cue: code }
+          - { label: Docs, value: 14 }
+          - { label: Other, value: 10, cue: rest }
+        highlight: { label: Tests, cue: Mostly }
   - id: hello
     say: That's the whole release. See you next time!
     scene:

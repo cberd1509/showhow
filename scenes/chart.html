@@ -1,0 +1,262 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!--
+  showhow:chart - one chart, large: bars that grow, a line that draws on, or a donut that sweeps in.
+  Only numbers someone can stand behind: the app's own (as shown) or ones the person gave.
+  Bar and line technique after the diagram-animation chart recipes (iart.ai, MIT).
+
+  data:
+    kind:      "bar" | "line" | "donut"
+    kicker, title:   optional heading
+    locale:    number formatting, e.g. "es-CO" (default: the browser's)
+    unit:      shown after every value, e.g. "%", "k", " min"
+    decimals:  digits after the point (default 0)
+    note:      one line under the chart (e.g. "Last 7 days · demo data")
+    totalLabel: donut only, the word under the total (default "Total")
+    highlight: { label, cue? }   the bar, point (by x) or segment to single out: it keeps the
+               accent and the rest dim when the cue is spoken
+    bar, donut:
+      series:  [{ label, value, cue? }]   2-8 bars or 2-6 segments; each lands on its cue
+               (without cues they follow each other ~0.07 s apart)
+    line:
+      points:  [{ x, y }]                 x is the label under the point, y its value
+      label:   the series' name (shown in a legend when there is a second series)
+      cue:     when the line starts to draw
+      second:  { label, points: [{ x, y }], cue? }   an optional comparison line, drawn muted
+  Bars grow from the baseline with their values counting up above them; the line draws on and its
+  points pop as it reaches them; donut segments sweep in clockwise around a counting total.
+-->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100vw; height: 100vh; overflow: hidden; background: transparent; color: var(--text, #fff); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+  #root { position: absolute; inset: 0; padding: 100px 150px 0; display: flex; flex-direction: column; }
+  .kicker { align-self: flex-start; display: inline-flex; align-items: center; gap: 12px; padding: 9px 18px; border-radius: 999px; font-size: 22px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase;
+    background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+  h1 { font-family: var(--heading, var(--font)); margin-top: 20px; font-size: 60px; line-height: 1.05; letter-spacing: -.035em; font-weight: 750; }
+  .body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 34px 0 210px; }
+  .card { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 40px 48px 30px; border-radius: 28px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+  .legend { display: flex; gap: 36px; font-size: 26px; font-weight: 600; margin-bottom: 18px; }
+  .legend i { display: inline-block; width: 30px; height: 8px; border-radius: 4px; margin-right: 12px; vertical-align: middle; }
+  .plot { position: relative; flex: 1; min-height: 0; }
+  .plot svg { position: absolute; inset: 0; overflow: visible; }
+  .num { font-family: var(--heading, var(--font)); font-weight: 760; letter-spacing: -.04em; font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1; }
+  .num small { font-size: .55em; letter-spacing: -.01em; color: var(--muted); }
+  .note { margin-top: 26px; font-size: 24px; color: var(--muted); }
+  /* bar */
+  .grid { position: absolute; left: 0; right: 0; height: 0; border-top: 2px dashed var(--line); }
+  .base { position: absolute; left: 0; right: 0; height: 3px; border-radius: 2px; background: var(--line); }
+  .bar { position: absolute; border-radius: 16px 16px 4px 4px; background: linear-gradient(180deg, var(--accent), color-mix(in srgb, var(--accent) 72%, transparent)); transform-origin: 50% 100%; }
+  .val { position: absolute; text-align: center; font-size: 52px; }
+  .xl { position: absolute; bottom: 0; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 28px; font-weight: 650; line-height: 1.1; padding: 0 6px; }
+  /* donut */
+  .plot.k-donut { display: flex; align-items: center; justify-content: center; gap: 90px; }
+  .ring { position: relative; flex: none; }
+  .ring svg { position: absolute; inset: 0; }
+  .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  .center .num { font-size: 96px; }
+  .center .cl { margin-top: 10px; font-size: 28px; font-weight: 600; color: var(--muted); }
+  .center.hl { opacity: 0; }
+  .rows { flex: 0 1 620px; display: flex; flex-direction: column; gap: 22px; }
+  .row { display: flex; align-items: center; gap: 20px; font-size: 34px; font-weight: 650; }
+  .row i { flex: none; width: 26px; height: 26px; border-radius: 8px; }
+  .row .lb { flex: 1; }
+  .row .num { font-size: 40px; }
+  @media (max-aspect-ratio: 1/1) {
+    #root { padding: 200px 84px 0; }
+    .body { padding-bottom: 440px; }
+    .card { padding: 36px 32px 26px; }
+    .plot.k-donut { flex-direction: column; gap: 40px; }
+    .rows { flex: none; width: 100%; max-width: 760px; gap: 18px; }
+    .row { font-size: 32px; }
+    .xl { font-size: 25px; }
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const SVG = 'http://www.w3.org/2000/svg';
+  const svgEl = (tag, attrs, parent) => { const e = document.createElementNS(SVG, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent?.appendChild(e); return e; };
+  // Lighter tints of the accent for a donut's segments: on palette, distinct, never grey.
+  const tint = (i, n) => `color-mix(in srgb, var(--accent) ${Math.round(100 - (i / Math.max(1, n - 1)) * 62)}%, transparent)`;
+  const DIM = 'color-mix(in srgb, var(--text, #fff) 16%, transparent)';
+
+  window.showhowTimeline = async ({ data, at, gsap, kit, duration }) => {
+    const kind = data.kind || 'bar';
+    const unit = data.unit ? `<small>${esc(data.unit)}</small>` : '';
+    const fmt = (v) => Number(v).toLocaleString(data.locale, { minimumFractionDigits: data.decimals ?? 0, maximumFractionDigits: data.decimals ?? 0 });
+    const hlKey = String(data.highlight?.label ?? '').toLowerCase();
+    const root = document.getElementById('root');
+    const legend = kind === 'line' && data.second
+      ? `<div class="legend"><span><i style="background: var(--accent)"></i>${esc(data.label || '')}</span><span><i style="background: ${DIM}"></i>${esc(data.second.label || '')}</span></div>` : '';
+    root.innerHTML = `${data.kicker ? `<div class="kicker">${esc(data.kicker)}</div>` : ''}${data.title ? `<h1>${esc(data.title)}</h1>` : ''}
+      <div class="body"><div class="card">${legend}<div class="plot k-${kind}"></div></div>${data.note ? `<div class="note">${esc(data.note)}</div>` : ''}</div>`;
+    const plot = root.querySelector('.plot');
+
+    const tl = gsap.timeline();
+    // One slow push for the whole scene, so it never freezes.
+    tl.fromTo(root, { scale: 1 }, { scale: 1.03, duration, ease: 'none', transformOrigin: '50% 45%' }, 0);
+    await kit.ready();
+    const W = plot.clientWidth, H = plot.clientHeight;
+    let end = 0.9;      // when the last piece has landed
+    const dimmable = []; // [{ el, hit, prop }] what the highlight dims or keeps
+
+    if (kind === 'bar') {
+      const s = data.series, n = s.length, max = Math.max(...s.map((d) => d.value)) || 1;
+      const labelH = 78, valH = 76, maxH = H - labelH - valH, colW = W / n, barW = Math.min(colW * 0.62, 230);
+      let html = [1, 2, 3].map((k) => `<div class="grid" style="bottom:${labelH + (maxH * k) / 3}px"></div>`).join('') + `<div class="base" style="bottom:${labelH - 1}px"></div>`;
+      s.forEach((d, i) => {
+        const h = Math.max(4, (d.value / max) * maxH), x = i * colW;
+        html += `<div class="bar" style="left:${x + (colW - barW) / 2}px;width:${barW}px;bottom:${labelH}px;height:${h}px"></div>
+          <div class="val num" style="left:${x}px;width:${colW}px;bottom:${labelH + h + 12}px"><span class="v"></span>${unit}</div>
+          <div class="xl" style="left:${x}px;width:${colW}px;height:${labelH}px">${esc(d.label)}</div>`;
+      });
+      plot.innerHTML = html;
+      const bars = plot.querySelectorAll('.bar'), vals = plot.querySelectorAll('.val'), xls = plot.querySelectorAll('.xl');
+      tl.from([...plot.querySelectorAll('.grid, .base')], { opacity: 0, duration: 0.6, ease: 'power2.out' }, 0.3);
+      tl.from(xls, { y: 16, opacity: 0, duration: 0.6, ease: 'expo.out', stagger: 0.05 }, 0.45);
+      let t = 0.8;
+      s.forEach((d, i) => {
+        t = d.cue ? Math.max(t, at(d.cue, t + 0.4) - 0.2) : t + (i ? 0.07 : 0);
+        const h = parseFloat(bars[i].style.height);
+        tl.from(bars[i], { scaleY: 0, duration: 1.1, ease: 'power3.out' }, t);
+        tl.from(vals[i], { y: h, opacity: 0, duration: 1.1, ease: 'power3.out' }, t);
+        tl.add(kit.count(vals[i].querySelector('.v'), 0, d.value, { duration: 1.1, ease: 'power3.out', format: fmt }), t);
+        if (d.cue || i === 0) kit.sfx(t, 'pop', 0.2);
+        const hit = String(d.label).toLowerCase() === hlKey;
+        dimmable.push({ el: bars[i], hit }, { el: vals[i], hit }, { el: xls[i], hit });
+        end = t + 1.1;
+      });
+    }
+
+    if (kind === 'line') {
+      const series = [{ points: data.points, cue: data.cue, main: true }, ...(data.second ? [{ ...data.second, main: false }] : [])];
+      const all = series.flatMap((s) => s.points.map((p) => p.y));
+      const lo = Math.min(0, ...all), hi = Math.max(...all) * 1.08 || 1;
+      const padX = 34, top = 96, labelH = 64, n = data.points.length;
+      const X = (i) => padX + (i * (W - 2 * padX)) / Math.max(1, n - 1);
+      const Y = (v) => top + (1 - (v - lo) / (hi - lo)) * (H - top - labelH);
+      const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}` }, plot);
+      const defs = svgEl('defs', {}, svg);
+      const grad = svgEl('linearGradient', { id: 'area', x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+      svgEl('stop', { offset: 0, 'stop-color': 'var(--accent)', 'stop-opacity': 0.32 }, grad);
+      svgEl('stop', { offset: 1, 'stop-color': 'var(--accent)', 'stop-opacity': 0 }, grad);
+      const gridLines = [1, 2, 3].map((k) => svgEl('line', { x1: 0, x2: W, y1: Y(lo + ((hi - lo) * k) / 3.24), y2: Y(lo + ((hi - lo) * k) / 3.24), stroke: 'var(--line)', 'stroke-width': 2, 'stroke-dasharray': '6 8' }, svg));
+      gridLines.push(svgEl('line', { x1: 0, x2: W, y1: Y(lo), y2: Y(lo), stroke: 'var(--line)', 'stroke-width': 3 }, svg));
+      tl.from(gridLines, { opacity: 0, duration: 0.6 }, 0.3);
+      const every = Math.ceil(n / (W < 1100 ? 5 : 9));
+      const xls = [];
+      data.points.forEach((p, i) => {
+        if (i % every && i !== n - 1) return;
+        const t = svgEl('text', { x: X(i), y: H - 16, 'text-anchor': i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle', 'font-size': 26, 'font-weight': 650, fill: 'var(--text, #fff)' }, svg);
+        t.textContent = p.x; xls.push(t);
+      });
+      tl.from(xls, { opacity: 0, y: 12, duration: 0.6, ease: 'expo.out', stagger: 0.04 }, 0.45);
+      let t0 = 0.8;
+      // The comparison line goes underneath, drawn first, so the main one lands on top.
+      [...series].reverse().forEach((s) => {
+        const pts = s.points.map((p, i) => [X(i), Y(p.y)]);
+        const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join('');
+        const start = s.cue ? Math.max(t0, at(s.cue, t0) - 0.2) : t0;
+        const dur = 1.6;
+        if (s.main) {
+          const area = svgEl('path', { d: `${d}L${pts[pts.length - 1][0]},${Y(lo)}L${pts[0][0]},${Y(lo)}Z`, fill: 'url(#area)' }, svg);
+          tl.from(area, { opacity: 0, duration: 0.8, ease: 'power2.out' }, start + dur * 0.85);
+        }
+        const path = svgEl('path', { d, fill: 'none', stroke: s.main ? 'var(--accent)' : DIM, 'stroke-width': s.main ? 8 : 6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, svg);
+        const segs = pts.map((p, i) => (i ? Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0));
+        const len = segs.reduce((a, b) => a + b, 0);
+        tl.fromTo(path, { strokeDasharray: len, strokeDashoffset: len, opacity: 0 }, { strokeDashoffset: 0, opacity: 1, duration: dur, ease: 'power1.inOut' }, start);
+        tl.set(path, { opacity: 1 }, start + 0.05); // hide the round caps' dots before the draw
+        kit.sfx(start, 'reveal', 0.25);
+        // Points pop as the line reaches them (power1.inOut, so the fraction maps close enough).
+        let acc = 0;
+        pts.forEach(([x, y], i) => {
+          acc += segs[i];
+          const c = svgEl('circle', { cx: x, cy: y, r: s.main ? 10 : 7, fill: s.main ? 'var(--accent)' : DIM }, svg);
+          const f = acc / len, when = start + dur * (f < 0.5 ? Math.sqrt(f / 2) * 1 : 1 - Math.sqrt((1 - f) / 2));
+          tl.from(c, { scale: 0, transformOrigin: '50% 50%', duration: 0.35, ease: 'back.out(2.4)' }, when);
+          if (s.main) {
+            const p = s.points[i], last = i === n - 1, hit = String(p.x).toLowerCase() === hlKey;
+            if (last || hit) {
+              const fo = svgEl('foreignObject', { x: Math.min(Math.max(x - 160, 0), W - 320), y: y - 92, width: 320, height: 80 }, svg);
+              fo.innerHTML = `<div xmlns="http://www.w3.org/1999/xhtml" class="num" style="font-size:54px;text-align:${last ? 'right' : 'center'}"><span class="v"></span>${unit}</div>`;
+              tl.from(fo, { opacity: 0, y: 12, duration: 0.5, ease: 'expo.out' }, when);
+              tl.add(kit.count(fo.querySelector('.v'), 0, p.y, { duration: 0.9, ease: 'power3.out', format: fmt }), when);
+              if (hit) {
+                const ring = svgEl('circle', { cx: x, cy: y, r: 22, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 4 }, svg);
+                dimmable.push({ el: ring, hit: true, ring: true });
+              }
+            }
+          }
+        });
+        if (s.main) dimmable.push({ el: path, hit: true });
+        else dimmable.push({ el: path, hit: false });
+        t0 = start + 0.5;
+        end = Math.max(end, start + dur + 0.4);
+      });
+    }
+
+    if (kind === 'donut') {
+      const s = data.series, n = s.length, total = s.reduce((a, d) => a + d.value, 0) || 1;
+      const vertical = innerHeight > innerWidth;
+      const size = Math.floor(vertical ? Math.min(W, H * 0.56) : Math.min(H, W * 0.46));
+      const hl = s.find((d) => String(d.label).toLowerCase() === hlKey);
+      plot.innerHTML = `<div class="ring" style="width:${size}px;height:${size}px">
+          <div class="center"><div class="num"><span class="v"></span>${unit}</div><div class="cl">${esc(data.totalLabel || 'Total')}</div></div>
+          ${hl ? `<div class="center hl"><div class="num">${Math.round((hl.value / total) * 100)}<small>%</small></div><div class="cl">${esc(hl.label)}</div></div>` : ''}</div>
+        <div class="rows">${s.map((d, i) => `<div class="row"><i style="background:${tint(i, n)}"></i><span class="lb">${esc(d.label)}</span><span class="num"><span class="v"></span>${unit}</span></div>`).join('')}</div>`;
+      const ring = plot.querySelector('.ring'), rows = plot.querySelectorAll('.row');
+      const sw = size * 0.13, r = (size - sw) / 2 - 14, C = 2 * Math.PI * r, gap = n > 1 ? 6 : 0;
+      const svg = svgEl('svg', { width: size, height: size, viewBox: `0 0 ${size} ${size}` }, ring);
+      svgEl('circle', { cx: size / 2, cy: size / 2, r, fill: 'none', stroke: 'var(--line)', 'stroke-width': sw }, svg);
+      const g = svgEl('g', { transform: `rotate(-90 ${size / 2} ${size / 2})` }, svg);
+      tl.from(svg, { rotation: -20, opacity: 0, transformOrigin: '50% 50%', duration: 0.9, ease: 'expo.out' }, 0.3);
+      let t = 0.8, off = 0, first = null;
+      s.forEach((d, i) => {
+        const L = (d.value / total) * C;
+        const seg = svgEl('circle', { cx: size / 2, cy: size / 2, r, fill: 'none', stroke: tint(i, n), 'stroke-width': sw, 'stroke-dashoffset': -off, 'stroke-dasharray': `${Math.max(0, L - gap)} ${C}` }, g);
+        off += L;
+        t = d.cue ? Math.max(t, at(d.cue, t) - 0.2) : t;
+        first ??= t;
+        const dur = Math.max(0.35, (d.value / total) * 1.8);
+        tl.fromTo(seg, { attr: { 'stroke-dasharray': `0 ${C}` } }, { attr: { 'stroke-dasharray': `${Math.max(0, L - gap)} ${C}` }, duration: dur, ease: i === n - 1 ? 'power2.out' : 'none' }, t);
+        tl.from(rows[i], { x: 30, opacity: 0, duration: 0.6, ease: 'expo.out' }, t);
+        tl.add(kit.count(rows[i].querySelector('.v'), 0, d.value, { duration: 0.9, ease: 'power3.out', format: fmt }), t);
+        if (d.cue) kit.sfx(t, 'pop', 0.2);
+        const hit = d === hl;
+        dimmable.push({ el: seg, hit, seg: true, sw }, { el: rows[i], hit });
+        t += dur;
+        end = t;
+      });
+      // The total counts up as the segments fill the ring.
+      tl.add(kit.count(ring.querySelector('.center .v'), 0, total, { duration: Math.max(1, end - first), ease: 'power1.out', format: fmt }), first);
+      if (hl) dimmable.push({ el: ring.querySelector('.center:not(.hl)'), hit: false, swap: true }, { el: ring.querySelector('.center.hl'), hit: true, swapIn: true });
+    }
+
+    if (data.kicker) tl.from('.kicker', { y: 14, opacity: 0, duration: 0.6, ease: 'expo.out' }, 0.05);
+    if (data.title) tl.fromTo('h1', { y: 26, opacity: 0, filter: 'blur(12px)' }, { y: 0, opacity: 1, filter: 'blur(0px)', duration: 0.9, ease: 'expo.out' }, 0.15);
+    tl.from('.card', { y: 40, opacity: 0, duration: 0.8, ease: 'expo.out' }, 0.2);
+    if (data.note) tl.from('.note', { opacity: 0, y: 10, duration: 0.6, ease: 'expo.out' }, end + 0.4);
+
+    // The highlight: the one that matters keeps the accent, the rest step back.
+    if (hlKey && dimmable.some((d) => d.hit)) {
+      const th = Math.max(end + 0.2, data.highlight.cue ? at(data.highlight.cue, end + 0.6) - 0.1 : end + 0.6);
+      kit.sfx(th, 'select', 0.3);
+      for (const d of dimmable) {
+        if (d.swap) tl.to(d.el, { opacity: 0, scale: 0.9, duration: 0.4, ease: 'power2.in' }, th);
+        else if (d.swapIn) tl.fromTo(d.el, { opacity: 0, scale: 1.1 }, { opacity: 1, scale: 1, duration: 0.6, ease: 'back.out(1.8)' }, th + 0.3);
+        else if (d.ring) tl.from(d.el, { scale: 0, opacity: 0, transformOrigin: '50% 50%', duration: 0.6, ease: 'back.out(2.4)' }, th);
+        else if (d.seg && d.hit) tl.to(d.el, { attr: { stroke: 'var(--accent)', 'stroke-width': d.sw * 1.35 }, duration: 0.6, ease: 'back.out(2)' }, th);
+        else if (!d.hit) tl.to(d.el, { opacity: 0.3, duration: 0.6, ease: 'power2.out' }, th);
+        else if (d.el.classList?.contains('bar')) tl.to(d.el, { scaleX: 1.08, duration: 0.6, ease: 'back.out(2.4)', boxShadow: '0 0 0 6px color-mix(in srgb, var(--accent) 30%, transparent)' }, th);
+      }
+    }
+    return tl;
+  };
+</script>
+</body>
+</html>

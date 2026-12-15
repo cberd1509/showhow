@@ -240,6 +240,7 @@ Between recorded steps, scenes carry what a screen can't: the idea, the connecti
 | `flow` | How things connect: inputs, core, outputs | `nodes: [{ id, label, sub, col, row, kind, cue }]`, `edges: [{ from, to, label }]`, `groups` |
 | `iso` | What sits on what: an architecture, tiers, a stack; real UI as a layer | `layers: [{ label, sub, lift \| image, cue }]` (bottom first), `explode: { cue, gap }`, `grid` |
 | `stats` | 2-4 numbers that count up | `items: [{ value, suffix, format: duration, label, sub, cue }]`, `note` |
+| `chart` | One chart, large: bars that grow, a line that draws on, a donut that sweeps in; one bar, point or segment singled out | `kind: bar \| line \| donut`, `series: [{ label, value, cue }]` (line: `points: [{ x, y }]`, `second`), `unit`, `highlight: { label, cue }`, `note` |
 | `icons` | 2-6 features or steps as animated sticker icons, each landing as it is named | `items: [{ icon, label, sub, motion, cue }]`, `columns` |
 | `capabilities` | "What you can do with X", in columns | `columns: [{ title, badge, cue, items }]`, `footer` |
 | `collage` | "What you learn here": 2-4 real panels, each labelled | `items: [{ lift, label, cue }]`, `title`, `retint: [fromHue, toHue]` |
