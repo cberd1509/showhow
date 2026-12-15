@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { Action, HighlightStyle, Spec, Step } from './spec.ts';
+import { TRANSITION_SECONDS, transitionOf, type Action, type HighlightStyle, type Spec, type Step, type TransitionDir, type TransitionType } from './spec.ts';
 import { GEOMETRY } from './format.ts';
 import { blockPage, reactPage } from './bundle.ts';
 import type { Capture } from './record.ts';
@@ -16,6 +16,8 @@ import type { Line } from './voice.ts';
  */
 
 const FADE = 0.35;
+/** After a match lands, at most this long for the scene's own element to come in under the box. */
+const MATCH_TAIL = 1;
 const SCENES = path.resolve(import.meta.dirname, '..', 'scenes');
 const CAMERA_OMEGA = 6.5;
 const MAX_ZOOM = 1.6;
@@ -43,6 +45,27 @@ export interface DrawState {
   character?: { key: string; age: number; alpha: number; corner: 'br' | 'bl'; duration: number; moods: { t: number; mood: string }[]; words: { word: string; start: number; end: number }[]; points: { t: number; dur: number }[] };
   /** Output time, for anything that just flows (the aurora). */
   t?: number;
+  /**
+   * A step coming in over the one before (push, zoom, wipe, match, or a dissolve between two full-frame
+   * steps): this state is the incoming one; `from` is the outgoing one, drawn first and laid under or
+   * beside it as a picture. `p` is how far along (0–1). The stage eases it.
+   */
+  transition?: TransitionState;
+}
+
+export interface TransitionState {
+  /** The boundary, for caching what does not change across its frames. */
+  key: string;
+  type: Exclude<TransitionType, 'cut'>;
+  dir?: TransitionDir;
+  /** 0–1 across the transition; a match goes on past 1 (up to 1 + tail) while its box hands over to the element. */
+  p: number;
+  tail?: number;
+  from: DrawState;
+  /** The outgoing state is the same every frame (a held page, a card, a match's last frame): one picture. */
+  frozen: boolean;
+  /** match: the element's selector in each scene, and the incoming scene where its box is measured (when the morph lands). */
+  match?: { from: string; to: string; toScene: NonNullable<DrawState['scene']> };
 }
 
 export type CardState = Omit<NonNullable<Step['card']>, 'image'> & {
@@ -119,6 +142,8 @@ export class Timeline {
   private camT = 0;
   private camStep?: Placed;
   private fadeCam?: Cam;
+  /** The outgoing state of each transition, taken once as it starts. */
+  private outgoing = new Map<Placed, DrawState>();
 
   private spec: Spec;
   private cap: Capture;
@@ -225,6 +250,27 @@ export class Timeline {
     return this.steps.filter((p) => p.start <= t).at(-1) ?? this.steps[0];
   }
 
+  /** The transition into steps[i], if the spec gives one (the first step comes in from nothing). */
+  private transitionInto(i: number) {
+    const t = i > 0 ? transitionOf(this.steps[i].step) : undefined;
+    return t && { ...t, duration: t.duration ?? TRANSITION_SECONDS[t.type] };
+  }
+
+  /** The old dissolves at the boundary into steps[i] give way to the spec's transition. */
+  private ownEntry(i: number) {
+    const t = this.transitionInto(i);
+    return !!t && t.type !== 'fade';
+  }
+
+  /** Drawn as two frames composed on the stage: every type but a cut, and a dissolve between two full-frame steps (the old behaviour cuts). */
+  private composed(i: number) {
+    const t = this.transitionInto(i);
+    if (!t || t.type === 'cut') return undefined;
+    const full = (p?: Placed) => !!p && !!(p.step.card || p.step.scene);
+    if (t.type === 'fade' && !(full(this.steps[i]) && full(this.steps[i - 1]))) return undefined;
+    return t as typeof t & { type: TransitionState['type'] };
+  }
+
   /** Where the camera wants to be: on the latest target, until something makes that box stale. */
   private desired(c: number, t: number, opening = false): Cam {
     let placed = this.stepAt(t);
@@ -297,10 +343,27 @@ export class Timeline {
     return { ...this.cam };
   }
 
-  state(t: number, opts: { stillCamera?: boolean } = {}): DrawState {
+  state(t: number, opts: { stillCamera?: boolean; bare?: boolean } = {}): DrawState {
     let c = this.capture(t);
     const placed = this.stepAt(t);
     const i = placed ? this.steps.indexOf(placed) : -1;
+    // A composed transition: the outgoing beat as it was just before this one started, taken before the
+    // camera moves on (the camera is a spring stepped in order). A scene keeps playing under it; a match
+    // holds the scene's last frame, where its element was measured.
+    const into = placed && !opts.bare && !opts.stillCamera ? this.composed(i) : undefined;
+    let from: DrawState | undefined;
+    if (placed && into && t < placed.start + into.duration + (into.type === 'match' ? MATCH_TAIL : 0)) {
+      const prev = this.steps[i - 1];
+      from = this.outgoing.get(prev);
+      if (!from) {
+        const saved = { cam: { ...this.cam }, vel: { ...this.vel }, camT: this.camT, camStep: this.camStep, fadeCam: this.fadeCam };
+        from = this.state(Math.max(prev.start, placed.start - 0.001), { bare: true });
+        Object.assign(this, saved);
+        from.caption = undefined;
+        this.outgoing.set(prev, from);
+      }
+      if (from.scene && into.type !== 'match') from = { ...from, scene: { ...from.scene, age: t - prev.start } };
+    }
     const fullFrame = (p?: Placed) => !!p && !!(p.step.card || p.step.scene);
     // Behind a card or scene the browser shows whatever it was left on (a blank tab, the last page
     // at the wrong zoom). Never let that through: while it fades in, hold the previous beat exactly
@@ -333,7 +396,9 @@ export class Timeline {
     // scene: its own fade-out already brought this page in, and the frame before the cut is whatever
     // sat behind it.
     const afterFull = placed && i > 0 && fullFrame(this.steps[i - 1]) && t - placed.start < FADE * 2;
-    for (const seg of afterFull ? [] : this.segments.slice(1)) {
+    // A step with its own transition: no dissolve over the page load it opens on.
+    const ownLoad = (seg: { o0: number }) => !!placed && this.ownEntry(i) && seg.o0 >= placed.start - 0.05 && seg.o0 <= placed.start + 0.5;
+    for (const seg of afterFull ? [] : this.segments.slice(1).filter((x) => !ownLoad(x))) {
       const k = (t - seg.o0) / FADE;
       if (k >= 0 && k < 1) {
         s.fadeFrom = this.frameAt(seg.o0 > 0 ? this.capture(seg.o0 - 0.001) : seg.c0);
@@ -376,21 +441,30 @@ export class Timeline {
         const i = this.steps.indexOf(placed);
         const prevFull = i > 0 && (this.steps[i - 1].step.card || this.steps[i - 1].step.scene);
         const next = this.steps[i + 1];
-        const nextFull = !next || next.step.card || next.step.scene;
-        const alpha = Math.min(i === 0 || prevFull ? 1 : smooth((t - placed.start) / FADE), nextFull ? 1 : smooth((placed.end - t) / FADE));
+        const nextFull = !next || next.step.card || next.step.scene || this.ownEntry(i + 1);
+        const alpha = Math.min(i === 0 || prevFull || this.ownEntry(i) ? 1 : smooth((t - placed.start) / FADE), nextFull ? 1 : smooth((placed.end - t) / FADE));
         s.scene = this.sceneState(placed, t - placed.start, Math.max(0, Math.min(1, alpha)));
       }
       if (placed.step.card) {
         const first = placed === this.steps[0];
-        const next = this.steps[this.steps.indexOf(placed) + 1];
-        const nextIsCard = !next || next.step.card || next.step.scene;
-        const alpha = Math.min(first ? 1 : smooth((t - placed.start) / FADE), nextIsCard ? 1 : smooth((placed.end - t) / FADE));
+        const next = this.steps[i + 1];
+        const nextIsCard = !next || next.step.card || next.step.scene || this.ownEntry(i + 1);
+        const alpha = Math.min(first || this.ownEntry(i) ? 1 : smooth((t - placed.start) / FADE), nextIsCard ? 1 : smooth((placed.end - t) / FADE));
         s.card = this.cardState(placed, t - placed.start, Math.max(0, Math.min(1, alpha)));
       }
     }
     if (hasCornerCharacter(placed)) s.character = this.characterState(placed, t);
     s.caption = this.captions.find((g) => t >= g.t0 && t < g.t1)?.text;
     s.t = t;
+    if (placed && into && from) {
+      const prev = this.steps[i - 1];
+      s.transition = {
+        key: `${prev.step.id}>${placed.step.id}`, type: into.type, dir: into.dir, p: Math.max(0, (t - placed.start) / into.duration), from,
+        tail: into.type === 'match' ? MATCH_TAIL / into.duration : undefined,
+        frozen: !from.scene || into.type === 'match',
+        match: into.type === 'match' ? { from: into.from!, to: into.to!, toScene: this.sceneState(placed, into.duration, 1) } : undefined,
+      };
+    }
     return s;
   }
 
