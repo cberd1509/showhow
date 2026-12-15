@@ -13,7 +13,7 @@ async function frames(file: string, id: string, times: number[]) {
   try {
     const shots = new Map<number, Buffer>();
     for (const t of times) {
-      await s.page.evaluate((st) => (window as any).draw(st), s.state(t));
+      await s.page.evaluate((st) => (window as any).draw(st), s.stateAt(t));
       // Repaint the whole scene, so a frame never depends on which regions the previous one dirtied.
       await s.page.evaluate(() => { const b = (document.getElementById('scene') as HTMLIFrameElement).contentDocument!.body; b.style.outline = b.style.outline ? '' : '0px solid transparent'; b.getBoundingClientRect(); });
       shots.set(t, await s.page.screenshot({ type: 'png' }));
