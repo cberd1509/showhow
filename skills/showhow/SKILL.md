@@ -280,6 +280,18 @@ Use it as a **host**, not a decoration: the intro, a key moment, the close. **At
 - **Over recorded steps**: `character: { corner: br }` on a step stands it ~200 px tall in that bottom corner, feet just above the captions. Consecutive steps with `character` share one: it drops in when the run starts, idles (breathes, blinks, speaks the narration), points at each highlight as it lands (its `sync` word; arm and eyes on the ring wherever the camera shows it) then looks back at the viewer, and waves and hops out when the run ends. `point: false` keeps it from pointing; `mood:` sets its face from that step. **Give it a run of consecutive steps** (a section it guides, 2-4 steps), never scattered single steps: one-step appearances read as popping in and out at random. The steps should have highlights for it to point at. The layout check fails if its body covers the ring: switch `corner` to `bl` (a corner change starts a new run).
 - **In your own scene**: `const c = kit.character(el); c.enter(tl, 'drop', 0.1); c.say(tl); c.do(tl, 'wave', at('hello')); c.point(tl, target.getBoundingClientRect(), at('here')); c.mood(tl, 'happy', t); c.exit(tl, 'hop', t)`.
 
+### Transitions
+
+Left alone, steps dissolve over page loads and onto or off cards and scenes, and cut from one scene to the next. A step's `transition:` sets how it comes in from the step before: `transition: push`, or `transition: { type: push, dir: up, duration: 0.6 }` (seconds, from the step's start).
+- `match` for continuity, between two scenes: `{ type: match, from: ".node.core", to: "#world > .nw:nth-of-type(2) > .node" }` flies the `from` element of the scene before (as it is left) onto the `to` element of this one, while the scenes cross; the landing element stays hidden until the box arrives. Pick selectors with `showhow scene` and the scene's DOM.
+- `push` for sequence (the next thing in a row): both frames slide together, the old one out ahead. `dir` is the way they travel: `left` (default), `right`, `up`, `down`.
+- `wipe` for a chapter change: an accent panel sweeps across and the next step comes out behind it. `dir` is the panel's way (default `right`).
+- `zoom` for going a level deeper: the old frame swells and fades, the new one settles up from 0.94.
+- `cut` for energy: a hard cut, no dissolve (on a page load too).
+- `fade`: a dissolve; between two scenes or cards, where the default cuts, a real crossfade.
+
+Use one or two types in a video, not one of each: a transition carries meaning only when it repeats. The incoming step starts with its own entrance, so a push or wipe into a scene shows it building as it arrives.
+
 ### Backdrops
 
 Cards and scenes sit on a backdrop. `aurora` (the default) is a starting point, not a style: pick one that fits the tone, per video (`theme.backdrop`) and, when a beat calls for it, per step (`backdrop:`). Built-ins, all in the theme's colours:
