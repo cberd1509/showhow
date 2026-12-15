@@ -85,6 +85,9 @@
     box-shadow: 0 50px 120px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.12), 0 0 140px color-mix(in srgb, var(--accent) 35%, transparent); }
   #shot img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   #shot .ring { position: absolute; border-radius: 8px; box-shadow: 0 0 0 3px var(--accent), 0 0 0 8px color-mix(in srgb, var(--accent) 30%, transparent); }
+  /* A host (the corner character over every step) stands in front of a card: the product shot or the text moves up out of its corner. */
+  :root:not(.vertical) #card.host-br #shotwrap { top: 120px; margin-top: 0; }
+  :root:not(.vertical) #card.host-bl .text { bottom: 300px; }
   #card.chapter .text { left: 0; right: 0; width: auto; align-items: center; text-align: center; }
   #card.chapter .kicker { align-self: center; }
   #card.chapter h1 { font-size: 120px; }
@@ -434,6 +437,29 @@
       // A drawn callout (circle, underline, arrow) hides the ring: test its strokes instead.
       const co = $('callout');
       if (Number(co.style.opacity) > 0.05 && [...co.querySelectorAll('path, text')].some((e) => hit(body, e.getBoundingClientRect()))) issues.push('the corner character covers the callout: put it in the other corner (character.corner)');
+      // Over a card or a scene (a host): off their text and what they draw, so a scene leaves it room.
+      if (Number(card.style.opacity) > 0.05) {
+        const shot = $('shotwrap').style.display !== 'none' ? $('shot') : null;
+        const over = [...card.querySelectorAll('.kicker, .num, h1, p, li')].find((el) => el.textContent.trim() && hit(body, glyphs(el)));
+        if (over) issues.push(`the corner character covers card text ${say(over)}: put it in the other corner (host.corner), or leave the step out (host.except)`);
+        else if (shot && hit(body, shot.getBoundingClientRect(), 12)) issues.push('the corner character covers the card\'s screenshot: put it in the other corner (host.corner), or leave the step out (host.except)');
+      }
+      if (Number(frame.style.opacity) > 0.05 && frame.contentDocument) {
+        const doc = frame.contentDocument, win = frame.contentWindow;
+        const seen = (el) => win.getComputedStyle(el).visibility !== 'hidden' && opacityOf(el, win) > 0.05;
+        // Text, line by line; and pictures (lifts, images, drawings), but not one the size of the frame (a background).
+        const text = [...doc.body.querySelectorAll('*')].find((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim()) && seen(el) && (() => {
+          const r = doc.createRange(); r.selectNodeContents(el); return [...r.getClientRects()].some((q) => q.width > 1 && hit(body, q, 4));
+        })());
+        const big = G.width * G.height * 0.4;
+        const pic = !text && [...doc.querySelectorAll('[data-lift], img, canvas, video, svg')].find((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width * r.height > 2500 && r.width * r.height < big && seen(el) && !el.closest('svg svg') && hit(body, r, 12);
+        });
+        const where = frame.dataset.src.split('/').pop();
+        if (text) issues.push(`the corner character covers scene text ${say(text)} in ${where}: leave its corner free in the scene, put it in the other corner (host.corner), or leave the step out (host.except)`);
+        else if (pic) issues.push(`the corner character covers the scene's ${pic.dataset.lift !== undefined ? 'lifted panel' : pic.tagName.toLowerCase()} in ${where}: leave its corner free in the scene, put it in the other corner (host.corner), or leave the step out (host.except)`);
+      }
     }
     const chip = $('chip');
     if (Number(chip.style.opacity) > 0 && $('title').textContent && hit(chip.getBoundingClientRect(), glyphs($('title')))) issues.push(`step title runs into the video title: ${say(chip)}`);
@@ -1381,6 +1407,7 @@
 
     // A scene sits on the card's aurora: draw that bare, then the scene over it.
     drawCard(s.card || (s.scene && { style: 'scene', title: '', alpha: s.scene.alpha, age: s.scene.age, backdrop: s.scene.backdrop }), s.t ?? 0);
+    for (const k of ['br', 'bl']) $('card').classList.toggle('host-' + k, !!(s.card && s.character && s.character.corner === k));
     // `alt`: a match's landing scene, measured settled in a frame of its own so the live one starts clean.
     await drawScene(s.alt ? undefined : s.scene, $('scene'));
     await drawScene(s.alt ? s.scene : undefined, $('scene2'));
@@ -1388,7 +1415,7 @@
     // The corner character over recorded footage, pointing at the ring where the camera shows it.
     const ringBox = s.character && s.ring && s.ring.alpha > 0.05 ? ring.getBoundingClientRect() : null;
     await drawScene(s.character && { key: 'character:' + s.character.key, src: new URL('character-overlay.html', location.href).href, base: location.href, age: s.character.age, duration: 3600, alpha: s.character.alpha,
-      data: { corner: s.character.corner, duration: s.character.duration, moods: s.character.moods, points: s.character.points }, words: s.character.words,
+      data: { corner: s.character.corner, duration: s.character.duration, moods: s.character.moods, points: s.character.points, listens: s.character.listens }, words: s.character.words,
       live: { ring: ringBox && { x: ringBox.left + ringBox.width / 2, y: ringBox.top + ringBox.height / 2, box: ringBox } } }, $('charframe'));
   };
 </script>
