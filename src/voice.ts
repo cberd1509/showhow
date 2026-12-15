@@ -33,10 +33,11 @@ export async function voice(file: string): Promise<Line[]> {
   const dir = path.join(outputDir(file), 'voice');
   mkdirSync(dir, { recursive: true });
   const spoken = spec.steps.filter((s) => s.say);
+  const speakers = spoken.map((s) => speakerOf(spec.voice, s));
 
   const raw: Line[] = [];
   for (const [i, step] of spoken.entries()) {
-    const speaker = speakerOf(spec.voice, step);
+    const speaker = speakers[i];
     const { provider, model, pronounce } = speaker;
     const text = speakable(step, speaker);
     const tuned = speaker.settings ? [speaker.settings] : [];
@@ -53,12 +54,12 @@ export async function voice(file: string): Promise<Line[]> {
     // Shared across specs (a translation's unchanged lines, a vertical cut of the same script): the
     // same line with the same neighbours (they shape the intonation) is the same audio. Paid once.
     // Another speaker's line is not context for this one: it would bend the voice towards a stranger's.
-    const neighbour = (s?: Step) => {
-      const other = s && speakerOf(spec.voice, s);
-      return other && other.voice === speaker.voice ? speakable(s, other) : undefined;
+    const neighbour = (j: number) => {
+      const other = speakers[j];
+      return other && other.voice === speaker.voice ? speakable(spoken[j], other) : undefined;
     };
-    const prev = neighbour(spoken[i - 1]);
-    const next = neighbour(spoken[i + 1]);
+    const prev = neighbour(i - 1);
+    const next = neighbour(i + 1);
     const sharedKey = createHash('sha1').update(JSON.stringify([provider, speaker.voice, model, speaker.language, text, prev, next, ...tuned])).digest('hex');
     const shared = path.join(VOICE_CACHE, sharedKey);
     if (existsSync(`${shared}.json`)) {
@@ -85,7 +86,7 @@ export async function voice(file: string): Promise<Line[]> {
     writeFileSync(`${shared}.json`, JSON.stringify({ ...line, file: keep }, null, 2));
     raw.push(line);
   }
-  const lines = raw.map((line, i) => paced(line, speakerOf(spec.voice, spoken[i]).speed));
+  const lines = raw.map((line, i) => paced(line, speakers[i].speed));
   writeFileSync(path.join(dir, 'lines.json'), JSON.stringify(lines, null, 2));
   const total = lines.reduce((n, l) => n + l.duration, 0);
   console.log(`voice: ${lines.length} lines, ${total.toFixed(1)}s of narration`);
