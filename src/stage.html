@@ -1111,7 +1111,7 @@
       const ratio = (a, b) => contrast(lumOf(a), lumOf(b));
       const ink = look.colors?.ink || (ratio(theme.text, body) >= ratio(theme.bg, body) ? theme.text : theme.bg);
       const accent = look.colors?.accent || theme.palette?.[0] || `color-mix(in srgb, ${body} 55%, #fff)`;
-      const c = lib().character(el, { ...look, colors: { body, ink, accent } }, { words: () => k.words, mouth: k.mouth, blink: k.blink, sfx: k.sfx });
+      const c = lib().character(el, { ...look, colors: { body, ink, accent, outline: look.colors?.outline } }, { words: () => k.words, mouth: k.mouth, blink: k.blink, sfx: k.sfx });
       k.frames.push(c.draw);
       return c;
     };
