@@ -38,6 +38,8 @@ export interface DrawState {
   caption?: string;
   card?: CardState;
   scene?: { src: string; age: number; duration: number; alpha: number; data?: unknown; words: { word: string; start: number; end: number }[]; base: string; key?: string; backdrop?: StageBackdrop };
+  /** The corner character on recorded steps: one per run of steps that ask for it. */
+  character?: { key: string; age: number; alpha: number; corner: 'br' | 'bl'; mood?: string; words: { word: string; start: number; end: number }[]; points: number[] };
   /** Output time, for anything that just flows (the aurora). */
   t?: number;
 }
@@ -377,9 +379,29 @@ export class Timeline {
         s.card = this.cardState(placed, t - placed.start, Math.max(0, Math.min(1, alpha)));
       }
     }
+    if (placed?.step.character && !fullFrame(placed)) s.character = this.characterState(placed, t);
     s.caption = this.captions.find((g) => t >= g.t0 && t < g.t1)?.text;
     s.t = t;
     return s;
+  }
+
+  /** The corner character: its run of steps (consecutive recorded steps with `character`), timed from the run's start. */
+  characterState(placed: Placed, t: number): NonNullable<DrawState['character']> {
+    const i = this.steps.indexOf(placed);
+    const has = (p?: Placed) => !!p && !!p.step.character && !p.step.card && !p.step.scene;
+    let a = i, b = i;
+    while (has(this.steps[a - 1])) a--;
+    while (has(this.steps[b + 1])) b++;
+    const run = this.steps.slice(a, b + 1), first = run[0], last = run.at(-1)!;
+    const words = run.flatMap((p) => (this.lines.get(p.step.id)?.words ?? []).map((w) => ({ ...w, start: w.start + p.start - first.start, end: w.end + p.start - first.start })));
+    // When each pointing step's ring appears (its first highlight), as run time.
+    const points = run.filter((p) => p.step.character?.point).flatMap((p) => {
+      const hl = this.of('target').find((e) => e.kind === 'highlight' && e.t >= p.capStart && e.t <= p.capEnd);
+      return hl ? [this.out(hl.t) - first.start] : [];
+    });
+    const alpha = Math.max(0, Math.min(1, smooth((t - first.start) / 0.3), smooth((last.end - t) / 0.3)));
+    const c = placed.step.character!;
+    return { key: first.step.id, age: t - first.start, alpha, corner: c.corner ?? 'br', mood: first.step.character?.mood, words, points };
   }
 
   sceneState(placed: Placed, age: number, alpha: number): NonNullable<DrawState['scene']> {

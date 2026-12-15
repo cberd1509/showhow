@@ -4,8 +4,26 @@
 title: Motion test bed
 app: https://example.com
 voice: { provider: say }
-theme: { accent: "#2ead33", background: "#1b2129", background2: "#24302b", palette: ["#e2574c"], backdrop: gradient }
+theme:
+  accent: "#2ead33"
+  background: "#1b2129"
+  background2: "#24302b"
+  palette: ["#e2574c"]
+  backdrop: gradient
+  # The test bed's mascot: preview it with `node bin/showhow.js character examples/motion/motion.yaml`.
+  character: { name: Pip, body: blob, eyes: oval, brows: true, accessory: sprout, arms: true, feet: true }
 steps:
+  - id: host
+    say: Hi, I'm Pip. I'll show you around. This checklist is where every release starts.
+    scene:
+      html: "showhow:character"
+      data:
+        mood: happy
+        beside: { lift: lifts/panel.html }
+        do:
+          - { act: wave, cue: Hi }
+          - { act: point, cue: checklist }
+          - { act: proud, cue: release }
   - id: stack
     say: Your data sits at the bottom. The engine runs on top of it, and the app sits on top of that.
     scene:
@@ -42,3 +60,8 @@ steps:
   - id: device
     say: A base, a board, and a dial. Take it apart, and you see how it fits.
     scene: { html: scenes/device.html, data: { title: How it fits together, explode: apart } }
+  - id: hello
+    say: That's the whole release. See you next time!
+    scene:
+      html: "showhow:character"
+      data: { word: Pip, line: Ship it with a friend, lineCue: next, enter: pop, exit: hop, do: [{ act: celebrate, cue: release }, { act: wave, cue: See }] }

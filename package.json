@@ -41,7 +41,8 @@
   },
   "scripts": {
     "showhow": "node bin/showhow.js",
-    "check": "tsc -p ."
+    "check": "tsc -p .",
+    "determinism": "node src/determinism.ts"
   },
   "dependencies": {
     "esbuild": "^0.25.10",

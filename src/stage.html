@@ -40,6 +40,7 @@
   }
   #chip b { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: 17px; }
   #caption { z-index: 6; }
+  #charframe { z-index: 5; position: absolute; inset: 0; width: 1920px; height: 1080px; border: 0; opacity: 0; background: transparent; pointer-events: none; }
   #scene { z-index: 4; position: absolute; inset: 0; width: 1920px; height: 1080px; border: 0; opacity: 0; background: transparent; pointer-events: none; }
   #title { position: absolute; right: 114px; top: 38px; font-size: 22px; font-weight: 500; color: color-mix(in srgb, var(--text) 55%, transparent); letter-spacing: -.005em; }
   #caption { z-index: 5;
@@ -114,6 +115,7 @@
     <div class="text"><div class="num"></div><div class="kicker"></div><h1></h1><p></p><ol></ol></div>
   </div>
   <iframe id="scene" scrolling="no"></iframe>
+  <iframe id="charframe" scrolling="no"></iframe>
 </div>
 <script src="../node_modules/motion/dist/motion.js"></script>
 <script>
@@ -164,7 +166,7 @@
       G = opts.geometry;
       VERTICAL = G.height > G.width;
       document.documentElement.classList.toggle('vertical', VERTICAL);
-      for (const el of [document.documentElement, document.body, $('scene')]) { el.style.width = G.width + 'px'; el.style.height = G.height + 'px'; }
+      for (const el of [document.documentElement, document.body, $('scene'), $('charframe')]) { el.style.width = G.width + 'px'; el.style.height = G.height + 'px'; }
       Object.assign($('window').style, { left: G.window.x + 'px', top: G.window.y + 'px', width: G.window.w + 'px', height: G.window.h + 'px' });
       WIN_W = G.window.w; WIN_H = G.window.h;
       if (VERTICAL) { $('chip').style.left = G.window.x + 'px'; $('title').style.right = G.window.x + 'px'; $('aurora').width = 540; $('aurora').height = 960; }
@@ -192,6 +194,8 @@
     window.LIFT_DIR = opts.liftDir;
     // The app's own look (from probe): colours and fonts for scenes that want it.
     window.APP_THEME = opts.appTheme || {};
+    // The video's mascot (theme.character): kit.character draws it unless a scene passes its own look.
+    window.CHARACTER = opts.theme.character || null;
     if (opts.fontsCss) {
       const st = document.createElement('style');
       st.textContent = opts.fontsCss;
@@ -361,7 +365,9 @@
         return true;
       };
       const boxes = blocks.map((el) => ({ el, g: glyphs(el) })).filter((b) => b.g.right > b.g.left && shown(b.el, b.g));
-      if (!boxes.length) issues.push(`scene shows nothing: no visible text in ${frame.dataset.src.split('/').pop()}`);
+      // No text is fine when the scene draws something sizeable (a character, an illustration).
+      const drawn = () => [...doc.querySelectorAll('svg, canvas, img, video')].some((el) => { const r = el.getBoundingClientRect(); return r.width * r.height > 40000 && opacityOf(el, frame.contentWindow) > 0.05; });
+      if (!boxes.length && !drawn()) issues.push(`scene shows nothing: no visible text in ${frame.dataset.src.split('/').pop()}`);
       for (const { el, g } of boxes) {
         if (g.left < S.left || g.top < S.top || g.right > S.right || g.bottom > S.bottom) issues.push(`scene text leaves the safe area: ${say(el)}`);
         // A lift's own truncation (an ellipsis in the app) is the app's design, not a layout fault.
@@ -388,6 +394,16 @@
         const over = hit(a.g, b.g, slack) && lines(a.el).some((p) => lines(b.el).some((q) => hit(p, q, slack)));
         if (over) issues.push(`scene text collides: ${say(a.el)} and ${say(b.el)}`);
       }
+    }
+    // The corner character: inside the safe area, above the captions, and off the highlight ring.
+    const cf = $('charframe');
+    const who = cf.contentDocument?.getElementById('char');
+    if (Number(cf.style.opacity) > 0 && who) {
+      const g = who.getBoundingClientRect();
+      if (g.left < S.left || g.top < S.top || g.right > S.right || g.bottom > S.bottom) issues.push('the corner character leaves the safe area');
+      if (g.bottom > CAPTION_TOP) issues.push('the corner character sits where captions go');
+      const rg = $('ring');
+      if (Number(rg.style.opacity) > 0.05 && hit(g, rg.getBoundingClientRect())) issues.push('the corner character covers the highlight ring: put it in the other corner (character.corner)');
     }
     const chip = $('chip');
     if (Number(chip.style.opacity) > 0 && $('title').textContent && hit(chip.getBoundingClientRect(), glyphs($('title')))) issues.push(`step title runs into the video title: ${say(chip)}`);
@@ -882,8 +898,7 @@
   // ---- Scenes ------------------------------------------------------------
   // An HTML page the agent wrote for something the app has no screen for.
   // It gets a kit (springs from motion.dev, the theme) and draws itself from t.
-  async function drawScene(sc) {
-    const frame = $('scene');
+  async function drawScene(sc, frame = $('scene')) {
     frame.style.opacity = sc ? String(sc.alpha) : '0';
     if (!sc) return;
     // One build per step: two steps can share a template with different data.
@@ -912,6 +927,8 @@
     }
     const win = frame.contentWindow;
     win.showhow.words = sc.words || [];
+    // Per-frame values a page reads while it draws (the corner character's ring).
+    if (sc.live) Object.assign(win.showhow, sc.live);
     // Callbacks on: count-ups and type-ons draw in onUpdate. Seeking is still deterministic.
     win.__showhowClock?.set(sc.age);
     if (win.__tl) {
@@ -1093,6 +1110,21 @@
     // iso: a small isometric drawing kit (projection, slabs, cylinders, ticks, depth sort, SVG).
     // kit.iso.draw(parts, { width, height, explode }) → { svg, anchors }, in the theme's accent by default.
     Object.defineProperty(k, 'iso', { get: () => ({ ...lib().iso, draw: (parts, o) => lib().iso.draw(parts, { color: theme.accent, ...o }) }) });
+    // character(el, look?): the video's mascot (theme.character, else a plain one in the theme's colours),
+    // posed as a function of scene time: c.enter(tl, 'drop', t), c.say(tl), c.do(tl, 'wave', t),
+    // c.point(tl, rect, t), c.mood(tl, 'happy', t), c.exit(tl, 'hop', t). Drawn on every frame.
+    k.character = (el, look = window.CHARACTER || {}) => {
+      const lumOf = (c) => { const x = toRgba(resolveColor(c, win.document)); if (!x) return 0.5; const [R, G, B] = x.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * R + 0.7152 * G + 0.0722 * B; };
+      const body = look.colors?.body || theme.accent;
+      // Ink: whichever of the text and background colours reads better on the body.
+      const ratio = (a, b) => { const x = lumOf(a), y = lumOf(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+      const ink = look.colors?.ink || (ratio(theme.text, body) >= ratio(theme.bg, body) ? theme.text : theme.bg);
+      const accent = look.colors?.accent || theme.palette?.[0] || `color-mix(in srgb, ${body} 55%, #fff)`;
+      const c = lib().character(el, { ...look, colors: { body, ink, accent } }, { words: () => k.words, mouth: k.mouth, blink: k.blink, sfx: k.sfx });
+      k.frames.push(c.draw);
+      return c;
+    };
+    for (const [name, key] of [['characterMoods', 'MOODS'], ['characterActs', 'ACTS'], ['characterMoves', 'MOVES']]) Object.defineProperty(k, name, { get: () => lib()[key] });
     // Shared helpers, all safe to put on a seeked timeline.
     k.count = (el, from, to, opts = {}) => {
       const o = { v: from };
@@ -1172,6 +1204,11 @@
     // A scene sits on the card's aurora: draw that bare, then the scene over it.
     drawCard(s.card || (s.scene && { style: 'scene', title: '', alpha: s.scene.alpha, age: s.scene.age, backdrop: s.scene.backdrop }), s.t ?? 0);
     await drawScene(s.scene);
+    // The corner character over recorded footage, pointing at the ring where the camera shows it.
+    const ringBox = s.ring && s.ring.alpha > 0.05 ? ring.getBoundingClientRect() : null;
+    await drawScene(s.character && { key: 'character:' + s.character.key, src: new URL('character-overlay.html', location.href).href, base: location.href, age: s.character.age, duration: 3600, alpha: s.character.alpha,
+      data: { corner: s.character.corner, mood: s.character.mood, points: s.character.points }, words: s.character.words,
+      live: { ring: ringBox && { x: ringBox.left + ringBox.width / 2, y: ringBox.top + ringBox.height / 2, box: ringBox } } }, $('charframe'));
   };
 </script>
 </body>

@@ -57,6 +57,11 @@ export async function render(file: string, opts: { compress?: boolean } = {}) {
     ...tl.steps.filter((p) => p.step.card).map((p): [string, object] => [`card "${p.step.id}"`, { ...rest, card: still.cardState(p, 12, 1) }]),
     ...tl.steps.filter((p) => p.n).map((p): [string, object] => [`step "${p.step.id}"`, { ...rest, chip: { n: p.n, title: p.step.title, alpha: 1 } }]),
     ...tl.steps.filter((p) => p.step.scene).map((p): [string, object] => [`scene "${p.step.id}"`, { ...rest, scene: still.sceneState(p, Math.max(0, p.end - p.start - 0.2), 1) }]),
+    // The corner character with its step's ring, settled.
+    ...tl.steps.filter((p) => p.step.character && !p.step.card && !p.step.scene).map((p): [string, object] => {
+      const st = still.state(Math.max(p.start, p.end - 0.4), { stillCamera: true });
+      return [`character on "${p.step.id}"`, { ...rest, ring: st.ring, character: st.character }];
+    }),
     ['poster', { ...rest, card: poster }],
   ];
   const problems: string[] = [];

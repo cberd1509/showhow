@@ -75,6 +75,19 @@ export interface Voice {
   pronounce?: Record<string, string>;
 }
 
+/** A mascot's look (see src/kit/character.ts). */
+export interface CharacterLook {
+  name?: string;
+  body?: 'blob' | 'round' | 'pill' | 'drop' | 'box';
+  colors?: { body?: string; accent?: string; ink?: string };
+  eyes?: 'dot' | 'oval' | 'arc';
+  brows?: boolean;
+  accessory?: 'sprout' | 'antenna' | 'headset' | 'none';
+  arms?: boolean;
+  feet?: boolean;
+  mood?: 'neutral' | 'happy' | 'curious' | 'surprised' | 'proud';
+}
+
 export interface Step {
   id: string;
   /** Short title, shown as the step chip and the guide heading. */
@@ -85,6 +98,12 @@ export interface Step {
   voice?: Voice;
   do?: Action[];
   /** A full-screen card instead of the app (intro, outro, steps not recorded). */
+  /**
+   * On a recorded step: the video's character (theme.character) small in a screen corner, above the
+   * captions, speaking the narration; `point` turns it toward the step's highlight ring when it appears.
+   * Consecutive steps with a character share one (it enters once).
+   */
+  character?: { corner?: 'br' | 'bl'; point?: boolean; mood?: CharacterLook['mood'] };
   card?: {
     kicker?: string;
     title: string;
@@ -175,6 +194,12 @@ export interface Spec {
     app?: { background?: string; surface?: string; text?: string; muted?: string; accent?: string; font?: string; headingFont?: string; radius?: string };
     /** A CSS file of @font-face rules (probe writes one), so the app's fonts render without the app. */
     fonts?: string;
+    /**
+     * The video's mascot, drawn by kit.character and the showhow:character scene: one body shape and a
+     * face, in the theme's colours unless `colors` says otherwise (body: accent; accent: palette[0];
+     * ink: the text or background colour, whichever reads on the body). Preview: `showhow character`.
+     */
+    character?: CharacterLook;
   };
   privacy?: { blur?: string[] };
   mock?: {

@@ -1,0 +1,52 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- The character contact sheet (showhow character): every mood (rows) at rest and mid-gesture (columns). -->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100vw; height: 100vh; overflow: hidden; background: transparent; color: var(--text); font-family: var(--font); }
+  h1 { position: absolute; left: 60px; top: 36px; font-family: var(--heading, var(--font)); font-size: 44px; letter-spacing: -.02em; }
+  .col, .row { position: absolute; font-size: 24px; font-weight: 650; color: var(--soft); }
+  .col { text-align: center; }
+  .row { text-align: right; }
+  .cell { position: absolute; }
+  .dot { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; border: 3px solid var(--muted); }
+</style>
+</head>
+<body>
+<h1></h1>
+<script>
+  window.showhowTimeline = ({ data, gsap, kit }) => {
+    const moods = kit.characterMoods, acts = ['rest', ...kit.characterActs];
+    const look = data.look || undefined;
+    document.querySelector('h1').textContent = `${data.name || 'Character'}: moods × gestures`;
+    const left = 190, top = 130, cw = (innerWidth - left - 40) / acts.length, ch = (innerHeight - top - 20) / moods.length;
+    const size = Math.min(cw, ch * 0.83);
+    const AGE = 2;
+    // When each gesture reads best, seconds after it starts.
+    const PEAK = { wave: 0.8, point: 1.0, nod: 0.15, think: 1.0, celebrate: 0.26, shrug: 0.8 };
+    const add = (cls, text, x, y, w) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; Object.assign(d.style, { left: `${x}px`, top: `${y}px`, width: `${w}px` }); document.body.appendChild(d); return d; };
+    acts.forEach((a, j) => add('col', a, left + j * cw, top - 40, cw));
+    moods.forEach((m, i) => add('row', m, 20, top + i * ch + ch / 2 - 16, left - 40));
+    const tl = gsap.timeline();
+    moods.forEach((m, i) => acts.forEach((a, j) => {
+      const el = document.createElement('div');
+      el.className = 'cell';
+      Object.assign(el.style, { left: `${left + j * cw + (cw - size) / 2}px`, top: `${top + i * ch + ch - size * 1.2}px`, width: `${size}px`, height: `${size * 1.2}px` });
+      document.body.appendChild(el);
+      const c = kit.character(el, look);
+      c.mood(tl, m, 0);
+      if (a === 'point') {
+        // Something to point at: up and to the right of the cell.
+        const x = left + (j + 1) * cw - 14, y = top + i * ch + 24;
+        const dot = document.createElement('div'); dot.className = 'dot'; Object.assign(dot.style, { left: `${x}px`, top: `${y}px` }); document.body.appendChild(dot);
+        c.point(tl, { x, y }, AGE - PEAK.point, { dur: 9 });
+      } else if (a !== 'rest') c.do(tl, a, AGE - PEAK[a], { dur: 9 });
+    }));
+    tl.to({}, { duration: AGE + 1 }, 0);
+    return tl;
+  };
+</script>
+</body>
+</html>

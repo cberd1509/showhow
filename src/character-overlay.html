@@ -1,0 +1,38 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- The corner character over recorded steps (a step's `character:`), drawn by the stage's #charframe.
+     data: { corner: br | bl, mood, points: [run time when a ring appears] }; live: { ring } each frame. -->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100vw; height: 100vh; overflow: hidden; background: transparent; }
+  #char { position: absolute; }
+</style>
+</head>
+<body>
+<div id="char"></div>
+<script>
+  window.showhowTimeline = ({ data, gsap, kit }) => {
+    const W = innerWidth, H = innerHeight, VERT = H > W;
+    // 200 px wide (240 tall), its feet just above the captions line, inside the safe area.
+    const size = VERT ? 220 : 200, ch = size * 1.2;
+    const bottom = (VERT ? 1520 : 890) - 14;
+    const left = data.corner === 'bl' ? (VERT ? 70 : 80) : W - (VERT ? 70 : 80) - size;
+    const el = document.getElementById('char');
+    Object.assign(el.style, { left: `${left}px`, top: `${bottom - ch}px`, width: `${size}px`, height: `${ch}px` });
+    const tl = gsap.timeline();
+    // Aim at the ring as it is on screen this frame (the camera moves it); before the character draws.
+    const home = { x: W / 2, y: H / 2 };
+    let c;
+    kit.frames.push(() => { const r = kit.ring; c?.aim(r ? r.x : home.x, r ? r.y : home.y); });
+    c = kit.character(el);
+    if (data.mood) c.mood(tl, data.mood, 0);
+    c.enter(tl, 'pop', 0.15);
+    c.say(tl);
+    for (const t of data.points || []) c.point(tl, home, Math.max(0.4, t), { dur: 2.2 });
+    return tl;
+  };
+</script>
+</body>
+</html>

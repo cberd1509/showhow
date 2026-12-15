@@ -10,6 +10,8 @@ const USAGE = `showhow — narrated tutorial videos of any web app
   showhow voice <spec.yaml>              Generate narration (cached per line)
   showhow record <spec.yaml> [--headed]  Drive the app, paced by the narration
   showhow scene <spec.yaml> <step>      One scene alone: a sheet of stills, its sounds, the layout check
+  showhow character <spec.yaml>         The spec's character (theme.character): a sheet of its moods and
+                                             gestures, to approve before it appears in a video
   showhow render <spec.yaml> [--no-compress]
                                              Compose the video, captions and guide; compressed for the web
                                              unless --no-compress (the master stays in work/ either way)
@@ -74,6 +76,10 @@ async function main() {
       const { previewScene } = await import('./scene.ts');
       if (!rest[1]) throw new Error("which step? showhow scene <spec> <step>");
       return previewScene(need(rest[0]), rest[1]);
+    }
+    case 'character': {
+      const { characterSheet } = await import('./charsheet.ts');
+      return characterSheet(need(rest[0]));
     }
     case 'render': {
       const { render } = await import('./render.ts');
