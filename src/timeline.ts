@@ -102,6 +102,8 @@ export interface Placed {
   n?: number;
 }
 
+type CharacterRun = Omit<NonNullable<DrawState['character']>, 'age' | 'alpha'> & { first: Placed; last: Placed };
+
 export class Timeline {
   readonly duration: number;
   readonly steps: Placed[] = [];
@@ -124,6 +126,7 @@ export class Timeline {
   /** The page area the window shows at scale 1 (the window covers the page; a portrait one crops it). */
   private vis: { w: number; h: number };
   private lines: Map<string, Line>;
+  private runs = new Map<Placed, CharacterRun>();
 
   constructor(spec: Spec, cap: Capture, lines: Map<string, Line>, specDir = '.') {
     this.spec = spec;
@@ -379,7 +382,7 @@ export class Timeline {
         s.card = this.cardState(placed, t - placed.start, Math.max(0, Math.min(1, alpha)));
       }
     }
-    if (placed?.step.character && !fullFrame(placed)) s.character = this.characterState(placed, t);
+    if (hasCornerCharacter(placed)) s.character = this.characterState(placed, t);
     s.caption = this.captions.find((g) => t >= g.t0 && t < g.t1)?.text;
     s.t = t;
     return s;
@@ -387,10 +390,18 @@ export class Timeline {
 
   /** The corner character: its run of steps (consecutive recorded steps with `character`), timed from the run's start. */
   characterState(placed: Placed, t: number): NonNullable<DrawState['character']> {
+    const { first, last, ...run } = this.characterRun(placed);
+    return { ...run, age: t - first.start, alpha: fadeInOut(t, first.start, last.end, 0.3) };
+  }
+
+  /** What does not change across a character run's frames, built once per run. */
+  private characterRun(placed: Placed): CharacterRun {
+    const cached = this.runs.get(placed);
+    if (cached) return cached;
     const i = this.steps.indexOf(placed);
     const corner = placed.step.character!.corner ?? 'br';
     // A run is one overlay, built once: a step that moves the character to the other corner starts a new one.
-    const has = (p?: Placed) => !!p && !!p.step.character && !p.step.card && !p.step.scene && (p.step.character.corner ?? 'br') === corner;
+    const has = (p?: Placed) => hasCornerCharacter(p) && (p.step.character!.corner ?? 'br') === corner;
     let a = i, b = i;
     while (has(this.steps[a - 1])) a--;
     while (has(this.steps[b + 1])) b++;
@@ -401,10 +412,11 @@ export class Timeline {
       const hl = this.of('target').find((e) => e.kind === 'highlight' && e.t >= p.capStart && e.t <= p.capEnd);
       return hl ? [this.out(hl.t) - first.start] : [];
     });
-    const alpha = Math.max(0, Math.min(1, smooth((t - first.start) / 0.3), smooth((last.end - t) / 0.3)));
     // Each step's mood from when it starts, as run time: the overlay blends into it.
     const moods = run.flatMap((p) => (p.step.character?.mood ? [{ t: p.start - first.start, mood: p.step.character.mood }] : []));
-    return { key: `${first.step.id}:${corner}`, age: t - first.start, alpha, corner, moods, words, points };
+    const out = { key: `${first.step.id}:${corner}`, corner, moods, words, points, first, last };
+    for (const p of run) this.runs.set(p, out);
+    return out;
   }
 
   sceneState(placed: Placed, age: number, alpha: number): NonNullable<DrawState['scene']> {
@@ -516,4 +528,7 @@ const smooth = (k: number) => {
   return x * x * (3 - 2 * x);
 };
 const easeInOut = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
+/** A recorded step with the corner character (cards and scenes are full frame: no corner). */
+export const hasCornerCharacter = (p?: Placed): p is Placed => !!p && !!p.step.character && !p.step.card && !p.step.scene;
+
 const fadeInOut = (t: number, a: number, b: number, d: number) => Math.max(0, Math.min(smooth((t - a) / d), smooth((b - t) / d)));

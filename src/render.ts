@@ -10,7 +10,7 @@ import { CLOCK_SCRIPT } from './clock.ts';
 import { kitScript } from './kitbundle.ts';
 import { describeHolds, holdLimit, staticHolds } from './holds.ts';
 import { plainSay, readLines } from './voice.ts';
-import { Timeline, captionsOf } from './timeline.ts';
+import { Timeline, captionsOf, hasCornerCharacter } from './timeline.ts';
 import type { Capture } from './record.ts';
 
 const FPS = 30;
@@ -65,7 +65,7 @@ export async function render(file: string, opts: { compress?: boolean } = {}) {
     ...tl.steps.filter((p) => p.step.scene).map((p): [string, object] => [`scene "${p.step.id}"`, { ...rest, scene: still.sceneState(p, Math.max(0, p.end - p.start - 0.2), 1) }]),
     // The corner character with its step's ring, settled, under the camera the video really has then
     // (the camera is a spring: a timeline of its own is stepped frame by frame, as the render does).
-    ...tl.steps.filter((p) => p.step.character && !p.step.card && !p.step.scene).map((p): [string, object] => {
+    ...tl.steps.filter(hasCornerCharacter).map((p): [string, object] => {
       const st = cameraAt(Math.max(p.start, p.end - 0.4));
       return [`character on "${p.step.id}"`, { ...rest, camera: st.camera, ring: st.ring, character: st.character }];
     }),
