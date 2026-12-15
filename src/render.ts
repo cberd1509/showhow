@@ -52,15 +52,22 @@ export async function render(file: string, opts: { compress?: boolean } = {}) {
 
   // Before spending minutes on frames: every card, chip and the poster,
   // settled, must lay out cleanly.
+  const cams = new Timeline(spec, cap, lines, dir);
+  let camFrame = 1, camState = cams.state(0);
+  const cameraAt = (t: number) => {
+    for (const n = Math.round(t * FPS); camFrame <= n; camFrame++) camState = cams.state(camFrame / FPS);
+    return camState;
+  };
   const rest = { camera: { scale: 1, cx: cap.viewport.width / 2, cy: cap.viewport.height / 2 }, t: 4 };
   const layouts: [string, object][] = [
     ...tl.steps.filter((p) => p.step.card).map((p): [string, object] => [`card "${p.step.id}"`, { ...rest, card: still.cardState(p, 12, 1) }]),
     ...tl.steps.filter((p) => p.n).map((p): [string, object] => [`step "${p.step.id}"`, { ...rest, chip: { n: p.n, title: p.step.title, alpha: 1 } }]),
     ...tl.steps.filter((p) => p.step.scene).map((p): [string, object] => [`scene "${p.step.id}"`, { ...rest, scene: still.sceneState(p, Math.max(0, p.end - p.start - 0.2), 1) }]),
-    // The corner character with its step's ring, settled.
+    // The corner character with its step's ring, settled, under the camera the video really has then
+    // (the camera is a spring: a timeline of its own is stepped frame by frame, as the render does).
     ...tl.steps.filter((p) => p.step.character && !p.step.card && !p.step.scene).map((p): [string, object] => {
-      const st = still.state(Math.max(p.start, p.end - 0.4), { stillCamera: true });
-      return [`character on "${p.step.id}"`, { ...rest, ring: st.ring, character: st.character }];
+      const st = cameraAt(Math.max(p.start, p.end - 0.4));
+      return [`character on "${p.step.id}"`, { ...rest, camera: st.camera, ring: st.ring, character: st.character }];
     }),
     ['poster', { ...rest, card: poster }],
   ];
