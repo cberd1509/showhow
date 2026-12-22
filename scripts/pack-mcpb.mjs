@@ -2,9 +2,10 @@
 // (scenes, assets, the skill, the public examples) and production node_modules. Desktop runs it on its
 // built-in Node, so the person installs nothing but the extension; ffmpeg downloads on first use.
 //
-//   node scripts/pack-mcpb.mjs          → showhow-<version>-<platform>-<arch>.mcpb
+//   node scripts/pack-mcpb.mjs                    → for this computer
+//   node scripts/pack-mcpb.mjs win32-x64 darwin-x64 darwin-arm64
 //
-// esbuild's native binary is per platform, so each platform's bundle is packed on that platform.
+// Only esbuild's native binary differs per platform; npm installs the target's with --os/--cpu.
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -12,11 +13,14 @@ import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '..');
 const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
 const stage = path.join(root, 'build', 'mcpb');
-const target = `${process.platform}-${process.arch}`;
-const out = path.join(root, 'build', `showhow-${pkg.version}-${target}.mcpb`);
+const targets = process.argv.slice(2).length ? process.argv.slice(2) : [`${process.platform}-${process.arch}`];
+const NAMES = { 'darwin-arm64': 'macos-apple-silicon', 'darwin-x64': 'macos-intel', 'win32-x64': 'windows-x64', 'win32-arm64': 'windows-arm64' };
 const run = (cmd, args, cwd = root) => execFileSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
 
 run('node', ['scripts/build.mjs']);
+for (const target of targets) {
+const [os, cpu] = target.split('-');
+const out = path.join(root, 'build', `showhow-${pkg.version}-${NAMES[target] ?? target}.mcpb`);
 rmSync(stage, { recursive: true, force: true });
 mkdirSync(stage, { recursive: true });
 
@@ -32,13 +36,16 @@ if (existsSync(path.join(root, 'mcpb', 'icon.png'))) cpSync(path.join(root, 'mcp
 
 const manifest = JSON.parse(readFileSync(path.join(root, 'mcpb', 'manifest.json'), 'utf8'));
 manifest.version = pkg.version;
+manifest.compatibility.platforms = [os];
 writeFileSync(path.join(stage, 'manifest.json'), JSON.stringify(manifest, null, 2));
 
-run('npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], stage);
-// esbuild normally checks its binary in a postinstall script; run that check here instead.
-run('node', ['node_modules/esbuild/install.js'], stage);
+run('npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', `--os=${os}`, `--cpu=${cpu}`], stage);
+if (!existsSync(path.join(stage, 'node_modules', '@esbuild', target))) throw new Error(`esbuild binary for ${target} missing`);
+// esbuild normally checks its binary in a postinstall script; it can only run for this computer.
+if (target === `${process.platform}-${process.arch}`) run('node', ['node_modules/esbuild/install.js'], stage);
 
 run('npx', ['-y', '@anthropic-ai/mcpb', 'validate', 'manifest.json'], stage);
 rmSync(out, { force: true });
 run('npx', ['-y', '@anthropic-ai/mcpb', 'pack', stage, out]);
 console.log(`\n${path.relative(root, out)}`);
+}
