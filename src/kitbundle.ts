@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { CACHE_DIR } from './home.ts';
 import { pathToFileURL } from 'node:url';
 import { buildSync } from 'esbuild';
 
 const KIT = path.resolve(import.meta.dirname, 'kit');
-const CACHE = path.resolve(import.meta.dirname, '..', '.cache', 'kit');
+const CACHE = path.join(CACHE_DIR, 'kit');
 
 /**
  * The scene kit's browser code (src/kit: stickers, iso drawing, motion helpers) as one script,

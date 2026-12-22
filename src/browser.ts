@@ -6,7 +6,8 @@ import type { Spec } from './spec.ts';
 import { mockInitScript } from './mock.ts';
 import { applyRoutes } from './routes.ts';
 
-export const PROFILES_DIR = path.resolve(import.meta.dirname, '..', '.profiles');
+export { PROFILES_DIR } from './home.ts';
+import { PROFILES_DIR } from './home.ts';
 
 // Real Chrome, not the bundled Chromium: sites behind bot checks
 // let it in, and its profile is the one `login` signed into.

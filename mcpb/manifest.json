@@ -1,0 +1,76 @@
+{
+  "manifest_version": "0.3",
+  "name": "showhow",
+  "display_name": "showhow",
+  "version": "0.0.0",
+  "description": "Narrated tutorial videos, product trailers and written guides of any web app, made by Claude from the live app.",
+  "long_description": "Ask Claude for a tutorial of any web app (\"make a tutorial of how to invite a teammate in https://app.example.com\"). Claude explores the app in your own Chrome, writes a short script, swaps private data for mock data, and showhow renders a 1080p video with a natural voice, a cursor and camera that follow the action, word-timed captions and chapters, plus a written guide with one screenshot per step.\n\nYou need Google Chrome or Microsoft Edge, and an ElevenLabs key for the voice. ffmpeg is downloaded automatically the first time. Videos and specs are saved in your showhow folder (Documents/showhow by default).",
+  "author": {
+    "name": "Carlos Andres Berdugo Arias",
+    "url": "https://github.com/cberd1509"
+  },
+  "repository": { "type": "git", "url": "https://github.com/cberd1509/showhow" },
+  "homepage": "https://github.com/cberd1509/showhow",
+  "documentation": "https://github.com/cberd1509/showhow#readme",
+  "support": "https://github.com/cberd1509/showhow/issues",
+  "icon": "icon.png",
+  "license": "MIT",
+  "keywords": ["video", "tutorial", "walkthrough", "guide", "screen recording", "trailer"],
+  "server": {
+    "type": "node",
+    "entry_point": "dist/mcp.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/dist/mcp.js"],
+      "env": {
+        "ELEVENLABS_API_KEY": "${user_config.elevenlabs_api_key}",
+        "DEEPGRAM_API_KEY": "${user_config.deepgram_api_key}",
+        "SHOWHOW_WORKSPACE": "${user_config.workspace}"
+      }
+    }
+  },
+  "tools": [
+    { "name": "showhow_guide", "description": "The showhow workflow and spec format; read first" },
+    { "name": "showhow_setup", "description": "Check ffmpeg, the browser, keys and the workspace" },
+    { "name": "showhow_list_files", "description": "List files in the workspace" },
+    { "name": "showhow_read_file", "description": "Read a workspace file" },
+    { "name": "showhow_write_file", "description": "Write a spec or other workspace file" },
+    { "name": "showhow_example", "description": "Copy a bundled example into the workspace" },
+    { "name": "showhow_login", "description": "Open Chrome so the person signs in to an app" },
+    { "name": "showhow_probe", "description": "See what is on screen: ARIA tree and screenshot" },
+    { "name": "showhow_scene", "description": "Preview one motion-graphics scene" },
+    { "name": "showhow_character", "description": "Preview the mascot's moods and gestures" },
+    { "name": "showhow_run", "description": "Voice, record, render or make a video" },
+    { "name": "showhow_job", "description": "Progress and results of a job" },
+    { "name": "showhow_view", "description": "Look at an image or a frame of a video" },
+    { "name": "showhow_play", "description": "Play a rendered video in the chat" },
+    { "name": "showhow_open", "description": "Open a file or folder on this computer" }
+  ],
+  "user_config": {
+    "elevenlabs_api_key": {
+      "type": "string",
+      "title": "ElevenLabs API key",
+      "description": "For the narration voice and music (https://elevenlabs.io/app/settings/api-keys). Without it, narration uses the system voice.",
+      "sensitive": true,
+      "required": false
+    },
+    "deepgram_api_key": {
+      "type": "string",
+      "title": "Deepgram API key (optional)",
+      "description": "Only if a spec uses Deepgram Aura voices.",
+      "sensitive": true,
+      "required": false
+    },
+    "workspace": {
+      "type": "directory",
+      "title": "showhow folder",
+      "description": "Where specs and videos are saved.",
+      "default": "${HOME}/Documents/showhow",
+      "required": false
+    }
+  },
+  "compatibility": {
+    "platforms": ["darwin", "win32"],
+    "runtimes": { "node": ">=22.0.0" }
+  }
+}

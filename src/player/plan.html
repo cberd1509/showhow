@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg: #fff; --fg: #1f1f1d; --muted: #6b6a66; --line: #e6e4dd; --soft: #f7f6f2; --accent: #2ead6a; --btn: #f3f2ee; }
+  [data-theme="dark"] { --bg: #262624; --fg: #f2f1ec; --muted: #a6a49c; --line: #3a3936; --soft: #2d2c2a; --btn: #33322f; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; color: var(--fg); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .card { border: 1px solid var(--line); border-radius: 12px; background: var(--bg); padding: 16px 18px; display: none; }
+  .ready .card { display: block; }
+  .eyebrow { color: var(--muted); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+  #title { font-size: 17px; font-weight: 650; margin: 2px 0 12px; }
+  #brief { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin-bottom: 14px; }
+  .kv { background: var(--soft); border-radius: 8px; padding: 7px 10px; }
+  .kv span { display: block; color: var(--muted); font-size: 11px; text-transform: capitalize; }
+  .kv b { font-weight: 550; }
+  table { width: 100%; border-collapse: collapse; }
+  td { border-top: 1px solid var(--line); padding: 8px 6px; vertical-align: top; }
+  td.n { color: var(--muted); width: 26px; }
+  td.tool { color: var(--muted); font-size: 12px; white-space: nowrap; text-align: right; }
+  .says { color: var(--muted); font-size: 13px; }
+  h3 { font-size: 13px; margin: 14px 0 4px; }
+  ol { margin: 0; padding-left: 20px; color: var(--fg); }
+  .actions { display: flex; gap: 8px; margin-top: 16px; align-items: center; }
+  button { border: 1px solid var(--line); background: var(--btn); color: var(--fg); border-radius: 8px; padding: 7px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  textarea { width: 100%; min-height: 64px; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; background: var(--bg); color: var(--fg); display: none; }
+  #send { display: none; }
+  .editing textarea, .editing #send { display: block; }
+  .editing #approve, .editing #change { display: none; }
+  #done { color: var(--accent); font-weight: 600; display: none; }
+  .answered .actions button, .answered textarea { display: none; }
+  .answered #done { display: block; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="eyebrow">showhow · video plan</div>
+  <div id="title"></div>
+  <div id="brief"></div>
+  <table><tbody id="beats"></tbody></table>
+  <div id="questions"></div>
+  <textarea id="notes" placeholder="What should change? (beats, tone, length, what to hide…)"></textarea>
+  <div class="actions">
+    <button class="primary" id="approve">Approve plan</button>
+    <button id="change">Request changes</button>
+    <button class="primary" id="send">Send changes</button>
+    <div id="done"></div>
+  </div>
+</div>
+<script type="module">/*PLAYER_JS*/</script>
+</body>
+</html>
