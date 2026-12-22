@@ -66,7 +66,7 @@ async function probeNow(file: string, spec: Spec, dir: string, opts: { after?: s
       for (const step of steps) {
         // A card or scene with actions still runs them (record does): a sign-in behind the intro, lifts for a scene.
         if ((step.card || step.scene) && !step.do?.length) continue;
-        process.stdout.write(`probe: ${step.id}\n`);
+        console.log(`probe: ${step.id}`);
         await runner.runStep(step);
       }
     }

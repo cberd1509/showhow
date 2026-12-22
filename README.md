@@ -69,6 +69,8 @@ flowchart LR
 
 ## Install
 
+**Claude Desktop** (extension, no terminal needed): download `showhow-<version>-<platform>.mcpb` from the [releases](https://github.com/cberd1509/showhow/releases), double-click it, and paste your ElevenLabs key in the install dialog. Then ask in any chat: *"make a tutorial of how to create a project in https://app.example.com"*. You need Google Chrome or Microsoft Edge; ffmpeg is downloaded on first use. Videos are saved in `Documents/showhow`. To build the extension yourself: `npm run pack:mcpb` (it packs for the platform it runs on).
+
 **Claude Code** (plugin):
 
 ```

@@ -1,6 +1,6 @@
 {
   "name": "showhow",
-  "version": "0.1.0",
+  "version": "0.1.6",
   "description": "Narrated tutorial videos, product trailers and written guides of any web app, made by an agent from the live app.",
   "keywords": [
     "video",
@@ -42,14 +42,20 @@
   "scripts": {
     "showhow": "node bin/showhow.js",
     "check": "tsc -p .",
-    "determinism": "node src/determinism.ts"
+    "determinism": "node src/determinism.ts",
+    "build": "node scripts/build.mjs",
+    "pack:mcpb": "node scripts/pack-mcpb.mjs",
+    "mcp": "node src/mcp.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "esbuild": "^0.25.10",
     "gsap": "^3.13.0",
     "motion": "^14.6.0",
     "playwright": "^1.64.1",
-    "yaml": "^2.9.1"
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg: #fff; --fg: #1f1f1d; --muted: #6b6a66; --line: #e6e4dd; --soft: #f7f6f2; --accent: #2ead6a; --btn: #f3f2ee; }
+  [data-theme="dark"] { --bg: #262624; --fg: #f2f1ec; --muted: #a6a49c; --line: #3a3936; --soft: #2d2c2a; --btn: #33322f; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; color: var(--fg); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .card { border: 1px solid var(--line); border-radius: 12px; background: var(--bg); padding: 16px 18px; display: none; }
+  .ready .card { display: block; }
+  .eyebrow { color: var(--muted); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+  #title { font-size: 17px; font-weight: 650; margin: 2px 0 6px; }
+  #findings { color: var(--muted); font-size: 13px; margin-bottom: 10px; white-space: pre-line; }
+  fieldset { border: 0; border-top: 1px solid var(--line); margin: 0; padding: 12px 0 6px; }
+  legend { font-weight: 600; padding: 12px 0 6px; }
+  .opt { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+  .opt:hover { background: var(--soft); }
+  .opt input[type=radio] { margin-top: 3px; accent-color: var(--accent); }
+  .opt b { font-weight: 550; }
+  .opt i { display: block; font-style: normal; color: var(--muted); font-size: 12px; }
+  .other input[type=text] { flex: 1; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; background: var(--bg); color: var(--fg); }
+  h3 { font-size: 14px; margin: 14px 0 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+  #voices { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
+  .voice { display: flex; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; cursor: pointer; }
+  .voice.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .voice i { display: block; font-style: normal; color: var(--muted); font-size: 11px; }
+  .play { width: 28px; height: 28px; border-radius: 50%; padding: 0; flex: none; }
+  .muted { color: var(--muted); font-size: 13px; }
+  textarea { width: 100%; min-height: 52px; margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; background: var(--bg); color: var(--fg); }
+  button { border: 1px solid var(--line); background: var(--btn); color: var(--fg); border-radius: 8px; padding: 7px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  #submit { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; margin-top: 12px; }
+  #done { display: none; color: var(--accent); font-weight: 600; margin-top: 12px; }
+  .answered #submit, .answered textarea { display: none; }
+  .answered #done { display: block; }
+  .samples #submit, .samples textarea, .samples #questions, .summary #submit, .summary textarea, .summary #questions, .summary h3, .summary #voices { display: none; }
+  .samples .voice.on { border-color: var(--line); box-shadow: none; }
+  .summary #findings { color: var(--fg); }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="eyebrow">showhow · brief</div>
+  <div id="title"></div>
+  <div id="findings"></div>
+  <div id="questions"></div>
+  <h3>Voice</h3>
+  <div id="voices"><div class="muted">Loading voices…</div></div>
+  <textarea id="notes" placeholder="Anything else? (things to show or avoid, a mascot, brand colours…)"></textarea>
+  <button id="submit">Send answers</button>
+  <div id="done">Sent: Claude will plan the video with your answers.</div>
+</div>
+<script type="module">/*PLAYER_JS*/</script>
+</body>
+</html>

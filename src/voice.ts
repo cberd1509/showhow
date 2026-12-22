@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { CACHE_DIR } from './home.ts';
 import { loadSpec, type Step, type Voice } from './spec.ts';
 import { outputDir } from './paths.ts';
 
@@ -27,7 +28,7 @@ const ELEVEN_DEFAULT_MODEL = 'eleven_v3';
  * One audio file per step, with word timings. Cached by the exact text and
  * voice, so editing one line re-generates one line and nothing else.
  */
-const VOICE_CACHE = path.resolve(import.meta.dirname, '..', '.cache', 'voice');
+const VOICE_CACHE = path.join(CACHE_DIR, 'voice');
 
 export async function voice(file: string): Promise<Line[]> {
   const { spec } = loadSpec(file);

@@ -2,6 +2,7 @@ import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { CACHE_DIR } from './home.ts';
 import { loadSpec, type Spec } from './spec.ts';
 import { outputDir, outputName } from './paths.ts';
 import { GEOMETRY } from './format.ts';
@@ -13,7 +14,7 @@ import type { Capture } from './record.ts';
 const FPS = 30;
 const ASSETS = path.resolve(import.meta.dirname, '..', 'assets');
 // Shared across tutorials: the same prompt and length is the same track.
-const MUSIC_CACHE = path.resolve(import.meta.dirname, '..', '.cache', 'music');
+const MUSIC_CACHE = path.join(CACHE_DIR, 'music');
 
 export async function render(file: string, opts: { compress?: boolean } = {}) {
   const { spec, dir } = loadSpec(file);

@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { CACHE_DIR } from './home.ts';
 import { buildSync } from 'esbuild';
 
-const CACHE = path.resolve(import.meta.dirname, '..', '.cache', 'bundles');
+const CACHE = path.join(CACHE_DIR, 'bundles');
 const REACT = '18.3.1';
 
 /**

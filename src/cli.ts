@@ -46,6 +46,9 @@ const { positionals, values } = parseArgs({
 const [command, ...rest] = positionals;
 
 async function main() {
+  if (['probe', 'voice', 'record', 'scene', 'character', 'render', 'make'].includes(command)) {
+    await (await import('./ffmpeg.ts')).ensureFfmpeg((s) => console.error(s));
+  }
   switch (command) {
     case 'add': {
       const { add } = await import('./add.ts');
